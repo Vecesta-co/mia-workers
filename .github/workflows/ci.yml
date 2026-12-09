@@ -1,0 +1,51 @@
+name: MIA Verification & Benchmark CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    name: Conformance, Policy, Chaos & Bench
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck and build
+        run: npm run lint && npm run build
+
+      - name: Run CLI doctor gate on example config
+        run: node dist/cli/index.js doctor -c mia.config.example.yaml
+
+      - name: Run wire-format conformance tests
+        run: npx vitest run conformance/
+
+      - name: Run policy, core, context & CLI tests
+        run: >-
+          npx vitest run
+          tests/policy.test.ts
+          tests/config.test.ts
+          tests/cost.test.ts
+          tests/session.test.ts
+          tests/triage.test.ts
+          tests/e2e.test.ts
+          tests/context.test.ts
+          tests/bench.test.ts
+
+      - name: Run watchdog chaos suite
+        run: npx vitest run tests/chaos.test.ts
+
+      - name: Reproduce 30-task 3-repo benchmark table
+        run: npm run bench

@@ -1,0 +1,6 @@
+{
+  "summary":  "Implementation plan for building the safety net: signals & escalation engine (src/watchdog/signals.ts, escalate.ts), budget enforcement engine (src/core/budgets.ts), and chaos conformance suite (tests/chaos.test.ts).",
+  "updatedAt":  "2026-12-08T18:53:14.233700810Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}

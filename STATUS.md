@@ -1,0 +1,19 @@
+# MIA Implementation & Verification Status
+
+This file tracks the honest engineering state of each module in MIA.
+"Implemented" means code exists in `src/`. "Verified" means audited and tested against real edge cases. "Gate passed" means the phase gate in the Phase Plan has been executed and signed off.
+
+| Module | Path | Implemented | Verified | Gate Passed | Notes |
+|---|---|---|---|---|---|
+| Config & Doctor | `src/config/`, `src/cli/index.ts` | Yes | Partial | P0.5 | Schema + `mia doctor` env/pricing/capability checks run; not yet tested against live providers. |
+| Canonical Types | `src/canonical/types.ts` | Partial | No | — | `MiaRequest` and `MiaUsage` exist; `MiaResponse` not yet added. |
+| Anthropic Ingress & Tee | `src/ingress/server.ts`, `src/adapters/anthropic/`, `src/upstream/anthropic.ts` | Yes | No | — | Loopback bind (`127.0.0.1:8787`) enforced; live Claude Code replay pending P1. |
+| Ledger & Cost | `src/ledger/`, `pricing.yaml`, `src/cli/report.ts` | Yes | No | — | SQLite WAL ledger and pricing table present; ±2% dashboard check pending P2. |
+| Session Identity | `src/session/` | Yes | No | — | `session_key`, `turn_key`, LRU+TTL present; full 4-case audit pending P3. |
+| Stage 1 Free Triage | `src/triage/` | Yes | No | — | `mapScoresToTier` removed; scores-only + redaction audit pending P4. |
+| Pure Policy Engine | `src/policy/` | Yes | No | — | Weights/overrides present; 20-case golden + zero-I/O static gate pending P5. |
+| Pipeline & Shadow Mode | `src/core/pipeline.ts`, `src/core/modes.ts` | Yes | No | — | Not yet wired into `src/ingress/server.ts`; pending P6. |
+| Watchdog & Budgets | `src/watchdog/`, `src/core/budgets.ts` | Yes | No | — | Escalation and budget checks present; 1000-turn chaos audit pending P7. |
+| OpenAI & `_template` | `src/adapters/openai/`, `src/adapters/_template/`, `src/upstream/openai.ts` | Yes | No | — | Pending Aider/OpenCode real-task verification in P8. |
+| Context Providers | `src/context/` | Yes | No | — | `builtin` and `graphify` loaders present; 500-file p95 audit pending P9. |
+| Benchmark & Release | `src/cli/bench.ts`, `src/cli/init.ts`, `bench/` | Yes | No | — | Only fixture replay exists; live `mia bench --mode live` numbers pending P10. |

@@ -1,0 +1,44 @@
+{
+  "name": "mia-router",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "mia": "./dist/cli/index.js"
+  },
+  "scripts": {
+    "mia": "tsx src/cli/index.ts",
+    "bench": "node -e \"require('fs').rmSync('./data/mia-bench.db',{force:true})\" && tsx src/cli/index.ts bench --mode baseline --db ./data/mia-bench.db && tsx src/cli/index.ts bench --mode mia --db ./data/mia-bench.db && tsx src/cli/index.ts report --format markdown --db ./data/mia-bench.db",
+    "dev": "tsx src/cli/index.ts start",
+    "start": "node dist/cli/index.js start",
+    "build": "tsc --noEmit && esbuild src/cli/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/cli/index.js",
+    "test": "vitest run",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "better-sqlite3": "^13.2.0",
+    "dotenv": "^17.2.3",
+    "hono": "^5.0.0",
+    "js-yaml": "^5.5.1",
+    "yargs": "^18.2.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^22.14.0",
+    "@types/yargs": "^17.0.35",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.21.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3",
+      "esbuild"
+    ]
+  }
+}

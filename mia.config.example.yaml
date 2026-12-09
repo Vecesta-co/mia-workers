@@ -1,0 +1,68 @@
+# yaml-language-server: $schema=./schema/mia.config.schema.json
+config_version: 1
+mode: shadow
+
+triage:
+  providers:
+    - id: openrouter-llama-free
+      model: meta-llama/llama-3.3-70b-instruct:free
+      api_key_env: OPENROUTER_API_KEY
+    - id: openrouter-qwen-free
+      model: qwen/qwen-2.5-coder-32b-instruct:free
+      api_key_env: OPENROUTER_API_KEY
+  rotation: round_robin
+  timeout_ms: 1500
+  fallback_tier: medium
+
+slots:
+  coder:
+    small: claude-3-5-haiku-latest
+    avg: claude-sonnet-4-20250514
+    big: claude-opus-4-20250514
+  thinker:
+    trace: gemini-2.5-flash
+    light: claude-3-7-sonnet-latest
+    standard: claude-sonnet-4-20250514
+    deep: o3-mini
+    max: claude-opus-4-20250514
+
+tiers:
+  smallest:
+    coder: small
+    thinker: trace
+    graphify: false
+    context_cap: 16384
+  small:
+    coder: small
+    thinker: light
+    graphify: false
+    context_cap: 32768
+  medium:
+    coder: avg
+    thinker: standard
+    graphify: true
+    context_cap: 65536
+  big:
+    coder: big
+    thinker: deep
+    graphify: true
+    context_cap: 131072
+  biggest:
+    coder: big
+    thinker: max
+    graphify: true
+    context_cap: 200000
+
+policy:
+  sticky_tier: true
+  escalate_on:
+    - tool_error
+    - context_overflow
+  deescalate_after_plan: true
+
+budgets:
+  per_turn_usd: 0.50
+  per_session_usd: 3.00
+  per_day_usd: 15.00
+
+default_model: claude-sonnet-4-20250514
