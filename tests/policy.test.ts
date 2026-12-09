@@ -250,18 +250,21 @@ describe('Policy Decision Core (Invariant I7: Pure / Zero I/O)', () => {
         thinker: 'gemini-2.5-flash',
         thinking_budget: 0,
         context_cap: 16384,
+        graphify: false,
       });
       expect(mapTier('medium', cfg)).toEqual({
         coder: 'claude-sonnet-4-20250514',
         thinker: 'claude-sonnet-4-20250514',
         thinking_budget: 4096,
         context_cap: 65536,
+        graphify: true,
       });
       expect(mapTier('biggest', cfg)).toEqual({
         coder: 'claude-opus-4-20250514',
         thinker: 'claude-opus-4-20250514',
         thinking_budget: 32768,
         context_cap: 200000,
+        graphify: true,
       });
     });
 

@@ -75,6 +75,7 @@ export interface MappedTierInfo {
   thinker: string;
   thinking_budget: number;
   context_cap: number;
+  graphify: boolean;
 }
 
 const DEFAULT_THINKING_BUDGETS: Record<string, number> = {
@@ -101,6 +102,7 @@ export function mapTier(tier: Tier, config: MiaConfig): MappedTierInfo {
     thinker,
     thinking_budget,
     context_cap,
+    graphify: entry.graphify,
   };
 }
 
