@@ -3,6 +3,7 @@ import type { MiaRequest } from '../src/canonical/types.js';
 import type { MiaConfig } from '../src/config/schema.js';
 import { executePipeline, sanitizeErrorForLog } from '../src/core/pipeline.js';
 import { MeasurementLedger } from '../src/ledger/db.js';
+import { withMeasurementLedger } from '../src/ledger/record.js';
 import { SessionStore } from '../src/session/store.js';
 import { FreeProviderKeypool } from '../src/triage/keypool.js';
 
@@ -57,7 +58,19 @@ function makeConfig(): MiaConfig {
   };
 }
 
-describe('Security: I10 Fail-Open Error Log Sanitization (A4)', () => {
+function makeReq(): MiaRequest {
+  return {
+    format: 'anthropic',
+    model: 'claude-sonnet-4-20250514',
+    messages: [{ role: 'user', content: 'Run security check' }],
+    tools: [],
+    stream: false,
+    thinking: { budget: 0 },
+    meta: { clientId: 'sec-test' },
+  };
+}
+
+describe('Security: I10 Fail-Open & Ledger Error Log Sanitization (A4 / P1.E)', () => {
   const ledgers: MeasurementLedger[] = [];
 
   afterEach(() => {
@@ -67,37 +80,22 @@ describe('Security: I10 Fail-Open Error Log Sanitization (A4)', () => {
     vi.restoreAllMocks();
   });
 
-  it('redacts fake API keys and omits attached authorization headers from stderr on fail-open', async () => {
+  async function runFailOpenWithError(thrown: unknown): Promise<string> {
     const ledger = new MeasurementLedger(':memory:');
     ledgers.push(ledger);
     const sessionStore = new SessionStore();
     const keypool = new FreeProviderKeypool([]);
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    const fakeKey = 'sk-ant-FAKE123';
-    const fakeHeaderSecret = 'Bearer sk-proj-HEADER_SECRET_XYZ_987';
-
-    const req: MiaRequest = {
-      format: 'anthropic',
-      model: 'claude-sonnet-4-20250514',
-      messages: [{ role: 'user', content: 'Run security check' }],
-      tools: [],
-      stream: false,
-      thinking: { budget: 0 },
-      meta: { clientId: 'sec-test' },
-    };
-
-    // Case 1: Error message contains fake key "sk-ant-FAKE123"
     await executePipeline(
-      req,
+      makeReq(),
       {
         config: makeConfig(),
         ledger,
         sessionStore,
         keypool,
         beforePolicyHook: () => {
-          const err = new TypeError(`Upstream rejected key ${fakeKey}`);
-          throw err;
+          throw thrown;
         },
       },
       async () => ({
@@ -107,52 +105,100 @@ describe('Security: I10 Fail-Open Error Log Sanitization (A4)', () => {
       }),
     );
 
-    // Case 2: Error carries a headers object with authorization
-    await executePipeline(
-      req,
-      {
-        config: makeConfig(),
-        ledger,
-        sessionStore,
-        keypool,
-        beforePolicyHook: () => {
-          const err = Object.assign(new RangeError('Bad upstream response'), {
-            headers: {
-              authorization: fakeHeaderSecret,
-              'x-api-key': 'sk-ant-ANOTHER_HDR_KEY',
-            },
-          });
-          throw err;
-        },
+    return errorSpy.mock.calls.map((args) => args.join(' ')).join('\n');
+  }
+
+  it('redacts fake API key "sk-ant-FAKE123" from err.message', async () => {
+    const captured = await runFailOpenWithError(
+      new TypeError('Upstream rejected key sk-ant-FAKE123'),
+    );
+    expect(captured).not.toContain('sk-ant-FAKE123');
+    expect(captured).toContain('TypeError');
+    expect(captured).toContain('[REDACTED_SECRET]');
+  });
+
+  it('omits err.headers authorization and x-api-key values from stderr', async () => {
+    const headerSecret = 'Bearer sk-proj-HEADER_SECRET_XYZ_987';
+    const apiKeyHeader = 'sk-ant-HDR_SECRET_456';
+    const err = Object.assign(new RangeError('Bad upstream response'), {
+      headers: {
+        authorization: headerSecret,
+        'x-api-key': apiKeyHeader,
       },
-      async () => ({
-        body: { ok: true },
-        usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, thinking: 0 },
-        latencyMs: 1,
-      }),
+    });
+
+    const captured = await runFailOpenWithError(err);
+    expect(captured).not.toContain(headerSecret);
+    expect(captured).not.toContain('HEADER_SECRET_XYZ_987');
+    expect(captured).not.toContain(apiKeyHeader);
+    expect(captured).toContain('RangeError');
+    expect(captured).toContain('Bad upstream response');
+  });
+
+  it('redacts secrets embedded in err.stack and trims directory paths', async () => {
+    const stackKey = 'sk-ant-STACK_LEAK_777';
+    const err = new Error('Stack leak test');
+    err.stack = [
+      'Error: Stack leak test',
+      `    at callUpstream (C:\\Users\\dev\\secret-repo\\src\\client.ts:42:10) ${stackKey}`,
+      '    at async run (/home/dev/private/runner.ts:12:3)',
+    ].join('\n');
+
+    const captured = await runFailOpenWithError(err);
+    expect(captured).not.toContain(stackKey);
+    expect(captured).not.toContain('C:\\Users\\dev\\secret-repo\\src\\');
+    expect(captured).not.toContain('/home/dev/private/');
+    expect(captured).toContain('Error: Stack leak test');
+    expect(captured).toContain('[REDACTED_SECRET]');
+  });
+
+  it('omits secrets attached to err.cause from stderr', async () => {
+    const causeKey = 'sk-ant-CAUSE_SECRET_888';
+    const err = new Error('Outer policy failure', {
+      cause: new Error(`Inner auth failure with ${causeKey}`),
+    });
+
+    const captured = await runFailOpenWithError(err);
+    expect(captured).not.toContain(causeKey);
+    expect(captured).toContain('Error: Outer policy failure');
+  });
+
+  it('redacts secrets in src/ledger/record.ts ledgerErr catch path', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const ledgerKey = 'sk-ant-LEDGER_ERR_999';
+    const ledgerBearer = 'Bearer tok_ledger_secret_111';
+
+    const fakeLedger = {
+      recordEvent: () => {
+        throw new Error(`SQLite write failed with ${ledgerKey} and ${ledgerBearer}`);
+      },
+    } as unknown as MeasurementLedger;
+
+    await withMeasurementLedger(
+      {
+        ledger: fakeLedger,
+        coderModel: 'claude-sonnet-4-20250514',
+      },
+      async () => 'ok',
     );
 
     const captured = errorSpy.mock.calls.map((args) => args.join(' ')).join('\n');
-
-    expect(captured).not.toContain(fakeKey);
-    expect(captured).not.toContain(fakeHeaderSecret);
-    expect(captured).not.toContain('HEADER_SECRET_XYZ_987');
-    expect(captured).not.toContain('ANOTHER_HDR_KEY');
-
-    expect(captured).toContain('TypeError');
-    expect(captured).toContain('RangeError');
+    expect(captured).not.toContain(ledgerKey);
+    expect(captured).not.toContain('tok_ledger_secret_111');
+    expect(captured).toContain('[MIA Ledger Error]');
     expect(captured).toContain('[REDACTED_SECRET]');
-    expect(captured).toContain('Bad upstream response');
+    expect(captured).toContain('[REDACTED_AUTH]');
+  });
 
-    // Direct unit check on sanitizeErrorForLog
+  it('sanitizeErrorForLog unit check preserves err.name and redacts message', () => {
     const sanitized = sanitizeErrorForLog(
-      Object.assign(new Error(`Leak ${fakeKey}`), {
-        headers: { authorization: fakeHeaderSecret },
+      Object.assign(new SyntaxError('Invalid token sk-ant-FAKE123'), {
+        headers: { authorization: 'Bearer sk-proj-SHOULD_NOT_APPEAR' },
       }),
     );
-    expect(sanitized).toContain('Error:');
+    expect(sanitized).toContain('SyntaxError:');
     expect(sanitized).toContain('[REDACTED_SECRET]');
-    expect(sanitized).not.toContain(fakeKey);
-    expect(sanitized).not.toContain(fakeHeaderSecret);
+    expect(sanitized).not.toContain('sk-ant-FAKE123');
+    expect(sanitized).not.toContain('SHOULD_NOT_APPEAR');
   });
 });

@@ -67,3 +67,29 @@ export interface MiaUsage {
   cacheWrite: number;
   thinking: number;
 }
+
+export interface MiaContentBlock {
+  type: string;
+  text?: string;
+  thinking?: string;
+  id?: string;
+  name?: string;
+  input?: unknown;
+  [key: string]: unknown;
+}
+
+export interface MiaResponseMeta {
+  requestId?: string;
+  messageId?: string;
+  [key: string]: unknown;
+}
+
+export interface MiaResponse {
+  format: MiaFormat;
+  id?: string;
+  model: string;
+  content: MiaContentBlock[];
+  stopReason: string | null;
+  usage: MiaUsage;
+  meta: MiaResponseMeta;
+}

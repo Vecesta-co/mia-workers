@@ -72,6 +72,90 @@ models:
     warnSpy.mockRestore();
   });
 
+  it('returns null and warns loudly for a configured-but-unpriced model without guessing', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const partialPricing = createTempPricing(`
+models:
+  claude-sonnet-4-20250514:
+    input_per_1m: 3.00
+    output_per_1m: 15.00
+    cache_read_per_1m: 0.30
+    cache_write_per_1m: 3.75
+    thinking_per_1m: 15.00
+`);
+    const cost = computeCostUsd(
+      'configured-unpriced-slot-model',
+      { tok_in: 12_000, tok_out: 3_000 },
+      partialPricing,
+    );
+
+    expect(cost).toBeNull();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy.mock.calls[0][0]).toContain('configured-unpriced-slot-model');
+    expect(warnSpy.mock.calls[0][0]).toContain('never guessing pricing');
+    warnSpy.mockRestore();
+  });
+
+  it('B: passes 6 hand-computed known-answer cost cases against pricing.yaml', () => {
+    const pricingPath = path.resolve(process.cwd(), 'pricing.yaml');
+    const model = 'claude-sonnet-4-20250514'; // in=$3, out=$15, read=$0.30 (0.1x), write=$3.75 (1.25x), think=$15
+
+    // 1. Plain input/output: 10,000 * 3/1e6 + 2,000 * 15/1e6 = 0.03 + 0.03 = 0.06
+    expect(
+      computeCostUsd(model, { tok_in: 10_000, tok_out: 2_000 }, pricingPath),
+    ).toBe(0.06);
+
+    // 2. Cache write only: 80,000 * 3.75/1e6 = 0.30
+    expect(
+      computeCostUsd(model, { tok_cache_write: 80_000 }, pricingPath),
+    ).toBe(0.3);
+
+    // 3. Cache read only: 200,000 * 0.30/1e6 = 0.06
+    expect(
+      computeCostUsd(model, { tok_cache_read: 200_000 }, pricingPath),
+    ).toBe(0.06);
+
+    // 4. Mixed cache read + write + fresh input + output:
+    //    25k*3/1e6 (0.075) + 4k*15/1e6 (0.06) + 100k*0.30/1e6 (0.03) + 20k*3.75/1e6 (0.075) = 0.24
+    expect(
+      computeCostUsd(
+        model,
+        {
+          tok_in: 25_000,
+          tok_out: 4_000,
+          tok_cache_read: 100_000,
+          tok_cache_write: 20_000,
+        },
+        pricingPath,
+      ),
+    ).toBe(0.24);
+
+    // 5. Thinking tokens present:
+    //    10k*3/1e6 (0.03) + 1k*15/1e6 (0.015) + 5k*15/1e6 (0.075) = 0.12
+    expect(
+      computeCostUsd(
+        model,
+        { tok_in: 10_000, tok_out: 1_000, tok_thinking: 5_000 },
+        pricingPath,
+      ),
+    ).toBe(0.12);
+
+    // 6. Zero-usage error response: 0
+    expect(
+      computeCostUsd(
+        model,
+        {
+          tok_in: 0,
+          tok_out: 0,
+          tok_cache_read: 0,
+          tok_cache_write: 0,
+          tok_thinking: 0,
+        },
+        pricingPath,
+      ),
+    ).toBe(0);
+  });
+
   it('guarantees Invariant I9: exactly one event per request recorded in finally block, including failures', async () => {
     const dbPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mia-db-')), 'test.db');
     const ledger = new MeasurementLedger(dbPath);

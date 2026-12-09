@@ -113,9 +113,15 @@ async function collectObserverBytes(
  * client byte-for-byte untouched, and tapped into an observer stream for
  * metadata extraction without ever reserializing or buffering partial tool JSON.
  */
+export interface TransparentTeeHooks {
+  onUpstreamChunk?: (chunk: Uint8Array) => void;
+  onClientChunk?: (chunk: Uint8Array) => void;
+}
+
 export function encodeTransparentResponse(
   upstreamResponse: Response,
   onClientCancel: () => void,
+  hooks?: TransparentTeeHooks,
 ): TeedAnthropicResponse {
   const headers = filterResponseHeaders(upstreamResponse.headers);
 
@@ -162,10 +168,18 @@ export function encodeTransparentResponse(
             return;
           }
           if (value) {
+            if (hooks?.onUpstreamChunk) {
+              // Leg 3 (upstream -> MIA): copy raw bytes at upstream boundary without buffering.
+              hooks.onUpstreamChunk(new Uint8Array(value));
+            }
             if (!observerClosed) {
               observerController.enqueue(value);
             }
             controller.enqueue(value);
+            if (hooks?.onClientChunk) {
+              // Leg 4 (MIA -> client): copy raw bytes as sent downstream without reserializing (I2).
+              hooks.onClientChunk(new Uint8Array(value));
+            }
           }
         } catch (err) {
           closeObserver();
