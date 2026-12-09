@@ -1,11 +1,13 @@
 # MIA Implementation & Verification Status
 
+P0.5 repo gate: PASS — see GATE_EVIDENCE.md
+
 This file tracks the honest engineering state of each module in MIA.
 "Implemented" means code exists in `src/`. "Verified" means audited and tested against real edge cases. "Gate passed" means the phase gate in the Phase Plan has been executed and signed off.
 
 | Module | Path | Implemented | Verified | Gate Passed | Notes |
 |---|---|---|---|---|---|
-| Config & Doctor | `src/config/`, `src/cli/index.ts` | Yes | Partial | P0.5 | Schema + `mia doctor` env/pricing/capability checks run; not yet tested against live providers. |
+| Config & Doctor | `src/config/`, `src/cli/index.ts` | Yes | Partial | — | Schema + `mia doctor` env/pricing/capability checks run; not yet tested against live providers. |
 | Canonical Types | `src/canonical/types.ts` | Partial | No | — | `MiaRequest` and `MiaUsage` exist; `MiaResponse` not yet added. |
 | Anthropic Ingress & Tee | `src/ingress/server.ts`, `src/adapters/anthropic/`, `src/upstream/anthropic.ts` | Yes | No | — | Loopback bind (`127.0.0.1:8787`) enforced; live Claude Code replay pending P1. |
 | Ledger & Cost | `src/ledger/`, `pricing.yaml`, `src/cli/report.ts` | Yes | No | — | SQLite WAL ledger and pricing table present; ±2% dashboard check pending P2. |

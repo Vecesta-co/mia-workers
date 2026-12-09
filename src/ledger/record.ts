@@ -97,7 +97,12 @@ export async function withMeasurementLedger<T>(
     try {
       options.ledger.recordEvent(eventRow);
     } catch (ledgerErr) {
-      console.error('[MIA Ledger Error] Failed to record event in finally block:', ledgerErr);
+      const errName = ledgerErr instanceof Error ? ledgerErr.name : 'Error';
+      const errMsg = (ledgerErr instanceof Error ? ledgerErr.message : String(ledgerErr))
+        .replace(/\b(?:sk-ant-[A-Za-z0-9_-]+|sk-proj-[A-Za-z0-9_-]+|sk-or-[A-Za-z0-9_-]+|sk-[A-Za-z0-9_-]{8,})\b/g, '[REDACTED_SECRET]')
+        .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, '[REDACTED_AUTH]')
+        .slice(0, 200);
+      console.error(`[MIA Ledger Error] Failed to record event in finally block: ${errName}: ${errMsg}`);
     }
   }
 }
