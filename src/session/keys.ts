@@ -61,6 +61,9 @@ export function classifyTurn(messages: readonly MiaMessage[]): TurnClassificatio
   if (messages.length === 0) {
     return 'CONTINUATION';
   }
+  if (messages.every((m) => m.role === 'system')) {
+    return 'NEW_TURN';
+  }
   const tail = messages[messages.length - 1];
   if (isGenuineUserMessage(tail)) {
     return 'NEW_TURN';

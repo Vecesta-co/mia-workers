@@ -11,7 +11,7 @@ This file tracks the honest engineering state of each module in MIA.
 | Canonical Types | `src/canonical/types.ts` | Partial | No | — | `MiaRequest` and `MiaUsage` exist; `MiaResponse` not yet added. |
 | Anthropic Ingress & Tee | `src/ingress/server.ts`, `src/adapters/anthropic/`, `src/upstream/anthropic.ts` | Yes | No | — | Loopback bind (`127.0.0.1:8787`) enforced; live Claude Code replay pending P1. |
 | Ledger & Cost | `src/ledger/`, `pricing.yaml`, `src/cli/report.ts` | Yes | Partial | — | 6 hand-computed cost tests + I9 1:1 reconciliation pass; live ±2% dashboard check OPEN (see `P2_EVIDENCE.md`). |
-| Session Identity | `src/session/` | Yes | No | — | `session_key`, `turn_key`, LRU+TTL present; full 4-case audit pending P3. |
+| Session Identity | `src/session/` | Yes | Yes | P3 | Edge cases (7/7), turn detection, 10k-session stress (`p95 < 5ms`), and cross-format consistency verified (see `P3_EVIDENCE.md`). |
 | Stage 1 Free Triage | `src/triage/` | Yes | No | — | `mapScoresToTier` removed; scores-only + redaction audit pending P4. |
 | Pure Policy Engine | `src/policy/` | Yes | No | — | Weights/overrides present; 20-case golden + zero-I/O static gate pending P5. |
 | Pipeline & Shadow Mode | `src/core/pipeline.ts`, `src/core/modes.ts` | Yes | No | — | Not yet wired into `src/ingress/server.ts`; pending P6. |

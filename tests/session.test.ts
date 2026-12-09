@@ -223,4 +223,121 @@ describe('Stateless HTTP Session Stickiness & Turn Classification', () => {
     expect(lru.delete('missing')).toBe(false);
     expect(lru.getEvictionStats().manual).toBe(1);
   });
+
+  // P3.A Edge Cases (1-7) & P3.B Turn Detection Robustness
+  it('A1: OpenAI tool messages (system -> user -> assistant(tool_use) -> tool(tool_result)) classify as CONTINUATION', () => {
+    const msgs: MiaMessage[] = [
+      { role: 'system', content: 'You are a coding assistant.' },
+      { role: 'user', content: 'Read config.ts' },
+      {
+        role: 'assistant',
+        content: [{ type: 'tool_use', id: 'call_1', name: 'read_file', input: { path: 'config.ts' } }],
+      },
+      { role: 'tool', toolCallId: 'call_1', content: 'export const x = 1;' },
+    ];
+    const derived = deriveSessionAndTurnKeys('opencode', { system: 'You are a coding assistant.', messages: msgs });
+    expect(derived.classification).toBe('CONTINUATION');
+  });
+
+  it('A2: empty content blocks on assistant followed by tool_result still classify as CONTINUATION', () => {
+    const msgs: MiaMessage[] = [
+      { role: 'user', content: 'Check status' },
+      { role: 'assistant', content: [] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] },
+    ];
+    expect(classifyTurn(msgs)).toBe('CONTINUATION');
+  });
+
+  it('A4: very long system prompts (>100k tokens / ~500KB) hash quickly without blowing up memory or time', () => {
+    const hugeSystem = 'export const rule = "check";\n'.repeat(20_000); // >500KB (>100k tokens)
+    const t0 = performance.now();
+    const res = deriveSessionAndTurnKeys('claude-code', {
+      system: hugeSystem,
+      messages: [{ role: 'user', content: 'Summarize rules' }],
+    });
+    const elapsedMs = performance.now() - t0;
+    expect(res.session_key).toMatch(/^[0-9a-f]{64}$/);
+    expect(elapsedMs).toBeLessThan(50);
+  });
+
+  it('A5: identical user messages with different clientIds produce different session_keys', () => {
+    const msgs: MiaMessage[] = [{ role: 'user', content: 'Fix the failing test' }];
+    const kA = deriveSessionAndTurnKeys('client-alpha', { system: 'Sys', messages: msgs });
+    const kB = deriveSessionAndTurnKeys('client-beta', { system: 'Sys', messages: msgs });
+    expect(kA.session_key).not.toBe(kB.session_key);
+    expect(kA.turn_key).not.toBe(kB.turn_key);
+  });
+
+  it('A6: after TTL expiry, session and triage cache miss so a new request gets a fresh session/triage state', () => {
+    let now = 1_700_000_000_000;
+    const store = new SessionStore({ ttlMs: DEFAULT_SESSION_TTL_MS, nowFn: () => now });
+    const keys = deriveSessionAndTurnKeys('claude-code', {
+      system: 'Sys',
+      messages: [{ role: 'user', content: 'Add logging' }],
+    });
+
+    store.setSession(keys.session_key, createInitialSessionState('small'));
+    store.setTriage(keys.turn_key, { tier: 'small', confidence: 0.9, cachedAt: now });
+    expect(store.getSession(keys.session_key)?.tier).toBe('small');
+
+    now += DEFAULT_SESSION_TTL_MS + 1;
+    expect(store.getSession(keys.session_key)).toBeUndefined();
+    expect(store.getTriage(keys.turn_key)).toBeUndefined();
+  });
+
+  it('A7: session_key stays stable across 12+ turns of the same conversation', () => {
+    const system = 'Strict TS assistant';
+    const history: MiaMessage[] = [{ role: 'user', content: 'Turn 1' }];
+    const first = deriveSessionAndTurnKeys('claude-code', { system, messages: history });
+
+    for (let turn = 2; turn <= 12; turn += 1) {
+      history.push({ role: 'assistant', content: `Reply ${turn - 1}` });
+      history.push({ role: 'user', content: `Turn ${turn}` });
+      const current = deriveSessionAndTurnKeys('claude-code', { system, messages: history });
+      expect(current.session_key).toBe(first.session_key);
+      expect(current.classification).toBe('NEW_TURN');
+      expect(current.turn_key).not.toBe(first.turn_key);
+    }
+  });
+
+  it('B: turn detection robustness covers new conversation, tool_result, post-assistant user, empty array, and system-only', () => {
+    // 1. First message of new conversation -> NEW_TURN
+    expect(classifyTurn([{ role: 'user', content: 'Hello' }])).toBe('NEW_TURN');
+
+    // 2. Tool result following assistant tool_use -> CONTINUATION
+    expect(
+      classifyTurn([
+        { role: 'user', content: 'Run' },
+        { role: 'assistant', content: [{ type: 'tool_use', id: '1', name: 'bash', input: {} }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: '1', content: 'done' }] },
+      ]),
+    ).toBe('CONTINUATION');
+
+    // 3. User message after assistant completion -> NEW_TURN
+    expect(
+      classifyTurn([
+        { role: 'user', content: 'Run' },
+        { role: 'assistant', content: 'Done.' },
+        { role: 'user', content: 'Next step' },
+      ]),
+    ).toBe('NEW_TURN');
+
+    // 4. Empty messages array -> must not crash
+    expect(() => classifyTurn([])).not.toThrow();
+    expect(classifyTurn([])).toBe('CONTINUATION');
+    expect(() => deriveSessionAndTurnKeys('c1', { system: 'S', messages: [] })).not.toThrow();
+
+    // 5. Message with only system prompt, no user -> NEW_TURN and session_key changes when system changes
+    const sysOnly1 = deriveSessionAndTurnKeys('c1', {
+      system: 'System v1',
+      messages: [{ role: 'system', content: 'System v1' }],
+    });
+    const sysOnly2 = deriveSessionAndTurnKeys('c1', {
+      system: 'System v2',
+      messages: [{ role: 'system', content: 'System v2' }],
+    });
+    expect(sysOnly1.classification).toBe('NEW_TURN');
+    expect(sysOnly2.classification).toBe('NEW_TURN');
+    expect(sysOnly1.session_key).not.toBe(sysOnly2.session_key);
+  });
 });
