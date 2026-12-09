@@ -404,6 +404,128 @@ describe('Stage 1 Free Triage: Keypool, Mandatory Redaction & Strict Dimension S
     expect(result.reason).toBe('triage_timeout');
   });
 
+  it('P4.B (I5 Fail-Safe): planted paid key in outbound payload throws RedactionGuardError and falls back to fallback_tier with zero network call', async () => {
+    const plantedKey = 'sk-ant-PLANTED_LEAK_GUARD_TEST';
+    const keypool = new FreeProviderKeypool([
+      { id: 'k1', provider: 'openrouter', model: 'm1', apiKey: 'sk-or-1' },
+    ]);
+
+    let fetchCalled = false;
+    const result = await scoreTriage(
+      {
+        format: 'anthropic',
+        model: 'claude-sonnet-4-20250514',
+        messages: [{ role: 'user', content: 'Simple harmless task description' }],
+        tools: [],
+        stream: false,
+        thinking: { budget: 0 },
+        meta: {},
+      },
+      {
+        keypool,
+        fallbackTier: 'medium',
+        // Simulate a key whose value equals a substring present in the serialized payload ("Simple")
+        paidSecretsForGuard: ['Simple', plantedKey],
+        fetchFn: async () => {
+          fetchCalled = true;
+          return new Response('{}', { status: 200 });
+        },
+      },
+    );
+
+    expect(fetchCalled).toBe(false);
+    expect(result.usedFallback).toBe(true);
+    expect(result.tier).toBe('medium');
+    expect(result.reason).toBe('redaction_guard_blocked');
+  });
+
+  it('P4.D: rejects missing score dimension and out-of-range scores (0-5) and falls back to fallback_tier', async () => {
+    const keypool = new FreeProviderKeypool([
+      { id: 'k1', provider: 'groq', model: 'm1', apiKey: 'gsk_1' },
+      { id: 'k2', provider: 'openrouter', model: 'm2', apiKey: 'sk-or-2' },
+    ]);
+
+    // Attempt 1: missing context_dependency; Attempt 2: score out of 0-5 range (6)
+    let callIdx = 0;
+    const res = await scoreTriage(
+      {
+        format: 'anthropic',
+        model: 'claude-sonnet-4-20250514',
+        messages: [{ role: 'user', content: 'Validate schema' }],
+        tools: [],
+        stream: false,
+        thinking: { budget: 0 },
+        meta: {},
+      },
+      {
+        keypool,
+        fallbackTier: 'medium',
+        fetchFn: async () => {
+          callIdx += 1;
+          const body =
+            callIdx === 1
+              ? {
+                  elaboration: 'Missing one dimension',
+                  scores: { scope: 1, novelty: 1, reasoning_depth: 1, risk: 1, ambiguity: 1 },
+                  risk_flags: [],
+                  confidence: 0.9,
+                  needs_repo_context: false,
+                }
+              : {
+                  elaboration: 'Out of range score',
+                  scores: { scope: 6, novelty: 1, reasoning_depth: 1, risk: 1, ambiguity: 1, context_dependency: 1 },
+                  risk_flags: [],
+                  confidence: 0.9,
+                  needs_repo_context: false,
+                };
+          return new Response(
+            JSON.stringify({ choices: [{ message: { content: JSON.stringify(body) } }] }),
+            { status: 200 },
+          );
+        },
+      },
+    );
+
+    expect(callIdx).toBe(2);
+    expect(res.usedFallback).toBe(true);
+    expect(res.tier).toBe('medium');
+    expect(res.reason).toBe('malformed_json_fallback');
+  });
+
+  it.skipIf(process.env.MIA_LIVE_TRIAGE !== '1' || !process.env.OPENROUTER_API_KEY)(
+    'P4.E: live free-triage round-trip returns 6 numeric scores, no tier, and <1500ms',
+    async () => {
+      const keypool = new FreeProviderKeypool([
+        {
+          id: 'live-or',
+          provider: 'openrouter',
+          model: 'meta-llama/llama-3.3-70b-instruct:free',
+          apiKey: process.env.OPENROUTER_API_KEY!,
+        },
+      ]);
+      const t0 = performance.now();
+      const res = await scoreTriage(
+        {
+          format: 'anthropic',
+          model: 'claude-sonnet-4-20250514',
+          messages: [{ role: 'user', content: 'Fix off-by-one bug in pagination helper' }],
+          tools: [],
+          stream: false,
+          thinking: { budget: 0 },
+          meta: {},
+        },
+        { keypool, fallbackTier: 'medium', timeoutMs: 1500 },
+      );
+      const elapsed = performance.now() - t0;
+
+      expect(res.usedFallback).toBe(false);
+      expect(res.tier).toBeNull();
+      expect(res.dimensions).not.toBeNull();
+      expect(res.dimensions!.elaboration.length).toBeGreaterThan(0);
+      expect(elapsed).toBeLessThan(1500);
+    },
+  );
+
   it('GATE (Single Source of Truth): src/triage/ contains zero tier-band constants or mapScoresToTier', () => {
     const triageDir = path.resolve(process.cwd(), 'src/triage');
     const files = fs.readdirSync(triageDir).filter((f) => f.endsWith('.ts'));

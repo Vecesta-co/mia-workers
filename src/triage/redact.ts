@@ -22,18 +22,20 @@ export interface TriageWorkShape {
   intent_summary: string;
 }
 
+const FENCED_4_RE = /`{4,}[\s\S]*?`{4,}|~{4,}[\s\S]*?~{4,}/g;
 const FENCED_CODE_RE = /```[\s\S]*?```|~~~[\s\S]*?~~~/g;
+const UNCLOSED_FENCE_RE = /(?:```|~~~)[\s\S]*$/g;
 const XML_CODE_BLOCK_RE =
   /<(file|code|diff|tool_result|patch|source|context)[^>]*>[\s\S]*?<\/\1>/gi;
 const INLINE_CODE_RE = /`[^`\n]+`/g;
 const PEM_BLOCK_RE =
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g;
 const CONN_STRING_RE =
   /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis|rediss|amqp|mssql):\/\/[^\s"']+/gi;
 const SECRET_TOKEN_RE =
-  /\b(?:sk-ant-[A-Za-z0-9_-]+|sk-proj-[A-Za-z0-9_-]+|sk-or-[A-Za-z0-9_-]+|sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{10,}|ghp_[A-Za-z0-9]{10,}|gsk_[A-Za-z0-9_-]{8,}|nvapi-[A-Za-z0-9_-]{8,}|xox[baprs]-[A-Za-z0-9-]+)\b/g;
+  /\b(?:sk-ant-[A-Za-z0-9_-]+|sk-proj-[A-Za-z0-9_-]+|sk-or-[A-Za-z0-9_-]+|sk-[A-Za-z0-9_-]{8,}|key-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{10,}|ghp_[A-Za-z0-9]{10,}|gsk_[A-Za-z0-9_-]{8,}|nvapi-[A-Za-z0-9_-]{8,}|xox[baprs]-[A-Za-z0-9-]+|AKIA[0-9A-Z]{16})\b/g;
 const AUTH_KV_RE =
-  /(?:Bearer\s+[A-Za-z0-9._-]+|(?:api[_-]?key|secret|password|token)\s*[:=]\s*[^\s,;]+)/gi;
+  /(?:Bearer\s+[A-Za-z0-9._-]+|(?:aws_secret_access_key|api[_-]?key|secret|password|token)\s*[:=]\s*[^\s,;]+)/gi;
 const UNIX_PATH_RE = /(?:^|[\s(])((?:\/[A-Za-z0-9_.-]+)+\/?|[A-Za-z0-9_.-]+\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+)/g;
 const WIN_PATH_RE = /[A-Za-z]:\\(?:[^\s\\/:*?"<>|]+\\)*[^\s\\/:*?"<>|]*/g;
 const CODE_STATEMENT_LINE_RE =
@@ -93,10 +95,23 @@ export function redactText(raw: string): {
     return ' [REDACTED_CONN] ';
   });
 
+  text = text.replace(FENCED_4_RE, () => {
+    codeBlocksStripped += 1;
+    return ' ';
+  });
+
   text = text.replace(FENCED_CODE_RE, () => {
     codeBlocksStripped += 1;
     return ' ';
   });
+
+  text = text.replace(UNCLOSED_FENCE_RE, () => {
+    codeBlocksStripped += 1;
+    return ' ';
+  });
+
+  // Expand escaped newlines in JSON-embedded code strings so line-level code stripping catches them
+  text = text.replace(/\\n/g, '\n');
 
   text = text.replace(XML_CODE_BLOCK_RE, () => {
     codeBlocksStripped += 1;
@@ -218,8 +233,7 @@ export function assertNoSecretsOrRawCode(
   if (
     serializedOutboundPayload.includes('```') ||
     serializedOutboundPayload.includes('~~~') ||
-    serializedOutboundPayload.includes('BEGIN PRIVATE KEY') ||
-    serializedOutboundPayload.includes('BEGIN RSA PRIVATE KEY') ||
+    /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/.test(serializedOutboundPayload) ||
     serializedOutboundPayload.includes('diff --git')
   ) {
     throw new RedactionGuardError(
@@ -228,9 +242,10 @@ export function assertNoSecretsOrRawCode(
   }
 
   if (
-    /\b(?:sk-ant-|sk-proj-|AIza[0-9A-Za-z_-]{10,}|ghp_[A-Za-z0-9]{10,})/.test(
+    /\b(?:sk-ant-|sk-proj-|sk-or-|key-[A-Za-z0-9_-]{8,}|gsk_|nvapi-|AIza[0-9A-Za-z_-]{10,}|ghp_[A-Za-z0-9]{10,}|AKIA[0-9A-Z]{16})/.test(
       serializedOutboundPayload,
     ) ||
+    /aws_secret_access_key\s*[:=]/i.test(serializedOutboundPayload) ||
     CONN_STRING_RE.test(serializedOutboundPayload)
   ) {
     CONN_STRING_RE.lastIndex = 0;
