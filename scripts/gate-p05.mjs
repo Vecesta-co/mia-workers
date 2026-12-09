@@ -170,6 +170,15 @@ check(13, 'tests/security.test.ts present with A4 assertions', () => {
   return 'tests/security.test.ts verified';
 });
 
+check(14, 'pnpm-workspace.yaml allowBuilds includes better-sqlite3 and esbuild', () => {
+  const wsPath = path.join(root, 'pnpm-workspace.yaml');
+  assert(fs.existsSync(wsPath), 'pnpm-workspace.yaml missing');
+  const ws = fs.readFileSync(wsPath, 'utf8');
+  assert(/allowBuilds:\s*[\s\S]*better-sqlite3:\s*true/.test(ws), 'better-sqlite3: true missing in allowBuilds');
+  assert(/allowBuilds:\s*[\s\S]*esbuild:\s*true/.test(ws), 'esbuild: true missing in allowBuilds');
+  return 'allowBuilds covers better-sqlite3 and esbuild';
+});
+
 const failed = results.filter((r) => !r.pass);
 console.log(`\nSummary: ${results.length - failed.length}/${results.length} checks passed.`);
 if (failed.length > 0) {

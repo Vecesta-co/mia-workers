@@ -356,6 +356,9 @@ function isMainEntry(): boolean {
 }
 
 if (isMainEntry()) {
+  if (fs.existsSync('.env') && typeof process.loadEnvFile === 'function') {
+    process.loadEnvFile('.env');
+  }
   runCli().then((code) => {
     process.exitCode = code;
   });

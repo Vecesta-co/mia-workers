@@ -9,6 +9,7 @@ This file defines non-negotiable rules for any AI agent or contributor working o
 - **Validation:** Zod
 - **Testing:** Vitest
 - **Package Manager:** `pnpm`
+- **Approved Addition (2026-12-09):** `yargs@18` (CLI argument parsing across `init`, `doctor`, `start`, `bench`, `report`; kept to avoid `util.parseArgs` subcommand regression risk).
 
 **Forbidden:**
 - Do **NOT** use React, Angular, Next.js, NestJS, Vite, Tailwind, or Express. MIA has **no browser UI in v1**.
