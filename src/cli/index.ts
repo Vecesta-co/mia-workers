@@ -8,8 +8,11 @@ import { TIERS } from '../canonical/types.js';
 import { loadConfig } from '../config/load.js';
 import { INGRESS_HOST, INGRESS_PORT, startIngressServer } from '../ingress/server.js';
 import { loadPricing } from '../ledger/cost.js';
+import { MeasurementLedger } from '../ledger/db.js';
 import { getProviderForModel } from '../policy/capabilities.js';
 import { validatePolicyGuards } from '../policy/guards.js';
+import { SessionStore } from '../session/store.js';
+import { FreeProviderKeypool, type FreeProviderKind } from '../triage/keypool.js';
 import { runBenchCli } from './bench.js';
 import { runInitCli } from './init.js';
 import { runReport } from './report.js';
@@ -145,6 +148,7 @@ export async function runStart(
     return 0;
   }
 
+  let loadedConfig: import('../config/schema.js').MiaConfig | undefined;
   if (fs.existsSync(path.resolve(configPath))) {
     const result = loadConfig(configPath);
     if (!result.ok) {
@@ -156,20 +160,55 @@ export async function runStart(
     }
     try {
       validatePolicyGuards(result.config);
+      loadedConfig = result.config;
     } catch (err) {
       io.stderr(err instanceof Error ? err.message : String(err));
       return 1;
     }
   }
 
-  const running = await startIngressServer({ port: INGRESS_PORT });
+  const dbPath = process.env.MIA_DB_PATH?.trim() || './data/mia-measurement.db';
+  const ledger = new MeasurementLedger(dbPath);
+  const sessionStore = new SessionStore();
+  const keypool = loadedConfig
+    ? new FreeProviderKeypool(
+        loadedConfig.triage.providers.map((p) => {
+          const kind: FreeProviderKind = p.id.includes('groq')
+            ? 'groq'
+            : p.id.includes('nvidia') || p.id.includes('nim')
+              ? 'nvidia'
+              : 'openrouter';
+          return {
+            id: p.id,
+            provider: kind,
+            model: p.model,
+            apiKey: process.env[p.api_key_env]?.trim() ?? '',
+          };
+        }),
+      )
+    : undefined;
+
+  const running = await startIngressServer({
+    port: INGRESS_PORT,
+    config: loadedConfig,
+    ledger,
+    sessionStore,
+    keypool,
+  });
   io.stdout(
-    `MIA transparent Anthropic proxy listening on http://${INGRESS_HOST}:${running.port}`,
+    `MIA transparent Anthropic proxy listening on http://${INGRESS_HOST}:${running.port}${loadedConfig ? ` (mode=${loadedConfig.mode})` : ''}`,
   );
 
   await new Promise<void>((resolve) => {
     const shutdown = () => {
-      void running.close().finally(resolve);
+      void running.close().finally(() => {
+        try {
+          ledger.close();
+        } catch {
+          // Ignore close errors on shutdown
+        }
+        resolve();
+      });
     };
     process.once('SIGINT', shutdown);
     process.once('SIGTERM', shutdown);

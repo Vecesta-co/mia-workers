@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { serve, type ServerType } from '@hono/node-server';
 import { Hono } from 'hono';
-import type { MiaRequest } from '../canonical/types.js';
+import type { MiaRequest, Tier } from '../canonical/types.js';
 import {
   decodeAnthropicRequest,
   type ObservedAnthropicResponse,
@@ -10,13 +10,36 @@ import { encodeTransparentResponse } from '../adapters/anthropic/encode.js';
 import { decodeOpenAiRequest } from '../adapters/openai/decode.js';
 import { encodeTransparentOpenAiResponse } from '../adapters/openai/encode.js';
 import type { ObservedOpenAiResponse } from '../adapters/openai/stream.js';
+import type { MiaConfig } from '../config/schema.js';
+import { resolveActiveMode, type MiaMode } from '../core/modes.js';
+import { sanitizeErrorForLog } from '../core/pipeline.js';
+import { computeCostUsd } from '../ledger/cost.js';
 import type { MeasurementLedger } from '../ledger/db.js';
+import { mapTier, resolve } from '../policy/resolve.js';
+import {
+  deriveSessionAndTurnKeys,
+  type TurnClassification,
+} from '../session/keys.js';
+import { createInitialSessionState, SessionStore } from '../session/store.js';
+import { FreeProviderKeypool } from '../triage/keypool.js';
+import { scoreTriage } from '../triage/score.js';
 import { forwardToAnthropic } from '../upstream/anthropic.js';
 import { forwardToOpenAi } from '../upstream/openai.js';
 import { resolveRecordDir, writeRecordedExchange } from './record.js';
 
 export const INGRESS_HOST = '127.0.0.1';
 export const INGRESS_PORT = 8787;
+
+export interface RoutingDecisionInfo {
+  requestId: string;
+  mode: MiaMode;
+  classification: TurnClassification;
+  tier: Tier;
+  suggestedTier: Tier;
+  executedModel: string;
+  overheadMs: number;
+  shadowTriagePromise?: Promise<void>;
+}
 
 export interface AnthropicProxyOptions {
   upstreamBaseUrl?: string;
@@ -26,6 +49,14 @@ export interface AnthropicProxyOptions {
   fetchFn?: typeof fetch;
   recordDir?: string;
   ledger?: MeasurementLedger;
+  /** P6: Optional pipeline wiring (config + sessionStore + keypool) */
+  config?: MiaConfig;
+  sessionStore?: SessionStore;
+  keypool?: FreeProviderKeypool;
+  triageFetchFn?: typeof fetch;
+  pricingPath?: string;
+  beforePolicyHook?: () => void;
+  onRoutingDecision?: (decision: RoutingDecisionInfo) => void;
   /** P8: OpenAI routes can be disabled to isolate the P1 Anthropic surface. */
   enableOpenAi?: boolean;
   onRequestMetadata?: (meta: MiaRequest | null) => void;
@@ -59,11 +90,26 @@ export function createAnthropicProxyApp(
   const app = new Hono();
   const recordDir = resolveRecordDir(options.recordDir);
   const enableOpenAi = options.enableOpenAi ?? true;
+  const sessionStore = options.config
+    ? (options.sessionStore ?? new SessionStore())
+    : undefined;
+  const keypool = options.config
+    ? (options.keypool ?? new FreeProviderKeypool([]))
+    : undefined;
 
   function recordLedgerEvent(params: {
     requestId: string;
     startMs: number;
-    model: string | null;
+    sessionKey?: string | null;
+    turnKey?: string | null;
+    client?: string | null;
+    mode?: string | null;
+    tier?: string | null;
+    thinkerModel?: string | null;
+    coderModel: string | null;
+    costUsd?: number | null;
+    wouldHaveCost?: number | null;
+    triageConfidence?: number | null;
     meta: ObservedAnthropicResponse | null;
     outcome: 'success' | 'failure';
     error: string | null;
@@ -73,23 +119,23 @@ export function createAnthropicProxyApp(
       options.ledger.recordEvent({
         request_id: params.requestId,
         ts: new Date().toISOString(),
-        session_key: null,
-        turn_key: null,
-        client: 'anthropic-passthrough',
-        mode: 'passthrough',
-        tier: null,
+        session_key: params.sessionKey ?? null,
+        turn_key: params.turnKey ?? null,
+        client: params.client ?? 'anthropic-passthrough',
+        mode: params.mode ?? 'passthrough',
+        tier: params.tier ?? null,
         escalations: 0,
-        thinker_model: null,
-        coder_model: params.meta?.model ?? params.model,
+        thinker_model: params.thinkerModel ?? null,
+        coder_model: params.coderModel ?? params.meta?.model ?? null,
         tok_in: params.meta?.usage.input ?? 0,
         tok_out: params.meta?.usage.output ?? 0,
         tok_cache_read: params.meta?.usage.cacheRead ?? 0,
         tok_cache_write: params.meta?.usage.cacheWrite ?? 0,
         tok_thinking: params.meta?.usage.thinking ?? 0,
-        cost_usd: null,
-        would_have_cost: null,
+        cost_usd: params.costUsd ?? null,
+        would_have_cost: params.wouldHaveCost ?? null,
         latency_ms: Math.max(0, Date.now() - params.startMs),
-        triage_confidence: null,
+        triage_confidence: params.triageConfidence ?? null,
         outcome: params.outcome,
         error: params.error,
       });
@@ -121,7 +167,7 @@ export function createAnthropicProxyApp(
       recordLedgerEvent({
         requestId,
         startMs,
-        model: null,
+        coderModel: null,
         meta: null,
         outcome: 'failure',
         error: 'Client aborted request',
@@ -143,7 +189,7 @@ export function createAnthropicProxyApp(
       const rawBuffer = await request.arrayBuffer();
       rawBodyBytes = new Uint8Array(rawBuffer);
 
-      if (options.onRequestMetadata || options.ledger) {
+      if (options.onRequestMetadata || options.ledger || options.config) {
         // I2: parse a copy strictly for metadata observation; original bytes remain untouched.
         decodedRequest =
           protocol === 'openai'
@@ -153,8 +199,195 @@ export function createAnthropicProxyApp(
       }
     }
 
+    // P6: Pipeline routing (shadow / advise / enforce) for POST /v1/messages when config is wired
     const url = new URL(request.url);
     const pathWithQuery = `${url.pathname}${url.search}`;
+    const isMessagesRoute =
+      protocol === 'anthropic' &&
+      request.method === 'POST' &&
+      url.pathname === '/v1/messages';
+
+    let forwardedBodyBytes = rawBodyBytes;
+    let activeMode: MiaMode | null = null;
+    let sessionKey: string | undefined;
+    let turnKey: string | undefined;
+    let clientId = 'anthropic-client';
+    let classification: TurnClassification = 'NEW_TURN';
+    let effectiveTier: Tier | undefined;
+    let suggestedTier: Tier | undefined;
+    let triageConfidence = 1.0;
+    let executedModel: string | null = decodedRequest?.model ?? null;
+    let shadowTriagePromise: Promise<void> | undefined;
+    let failOpenTriggered = false;
+
+    if (isMessagesRoute && options.config && sessionStore && keypool && decodedRequest) {
+      const cfg = options.config;
+      activeMode = resolveActiveMode(cfg);
+      clientId = decodedRequest.meta?.clientId
+        ? String(decodedRequest.meta.clientId)
+        : decodedRequest.meta?.client
+          ? String(decodedRequest.meta.client)
+          : request.headers.get('x-mia-client') ?? 'anthropic-client';
+
+      const policyStart = performance.now();
+      suggestedTier = cfg.triage.fallback_tier;
+      effectiveTier = cfg.triage.fallback_tier;
+
+      try {
+        options.beforePolicyHook?.();
+
+        const keys = deriveSessionAndTurnKeys(clientId, decodedRequest);
+        sessionKey = keys.session_key;
+        turnKey = keys.turn_key;
+        classification = keys.classification;
+
+        let session = sessionStore.getSession(sessionKey);
+        if (session) {
+          effectiveTier = session.tier;
+          suggestedTier = session.tier;
+        }
+
+        if (classification === 'NEW_TURN') {
+          const cachedTriage = sessionStore.getTriage(turnKey);
+          if (cachedTriage) {
+            suggestedTier = cachedTriage.tier;
+            triageConfidence = cachedTriage.confidence;
+            if (activeMode === 'enforce' || !session) {
+              effectiveTier = suggestedTier;
+            }
+          } else if (activeMode === 'shadow' || activeMode === 'advise') {
+            // Control plane: fire triage ASYNC on NEW_TURN; never block response path (I2).
+            const capturedReq = decodedRequest;
+            const capturedSessionKey = sessionKey;
+            const capturedTurnKey = turnKey;
+            shadowTriagePromise = (async () => {
+              try {
+                const triageRes = await scoreTriage(capturedReq, {
+                  keypool,
+                  fallbackTier: cfg.triage.fallback_tier,
+                  timeoutMs: cfg.triage.timeout_ms,
+                  fetchFn: options.triageFetchFn ?? options.fetchFn,
+                });
+                const resolvedTier = triageRes.dimensions
+                  ? resolve(
+                      triageRes.dimensions.scores,
+                      triageRes.dimensions.risk_flags,
+                      triageRes.dimensions.confidence,
+                      triageRes.dimensions.needs_repo_context,
+                    )
+                  : (triageRes.tier ?? cfg.triage.fallback_tier);
+                const resolvedConf = triageRes.dimensions?.confidence ?? 1.0;
+
+                sessionStore.setTriage(capturedTurnKey, {
+                  tier: resolvedTier,
+                  confidence: resolvedConf,
+                  reason: triageRes.reason,
+                  cachedAt: Date.now(),
+                });
+                const curSession =
+                  sessionStore.getSession(capturedSessionKey) ??
+                  createInitialSessionState(resolvedTier);
+                curSession.tier = resolvedTier;
+                sessionStore.setSession(capturedSessionKey, curSession);
+                suggestedTier = resolvedTier;
+                triageConfidence = resolvedConf;
+              } catch (asyncErr) {
+                console.error(
+                  `[MIA] Async shadow triage error (fail-open): ${sanitizeErrorForLog(asyncErr)}`,
+                );
+              }
+            })();
+          } else {
+            // Enforce mode NEW_TURN: score -> pure resolve -> cache -> mapTier
+            const triageRes = await scoreTriage(decodedRequest, {
+              keypool,
+              fallbackTier: cfg.triage.fallback_tier,
+              timeoutMs: cfg.triage.timeout_ms,
+              fetchFn: options.triageFetchFn ?? options.fetchFn,
+            });
+            if (triageRes.dimensions) {
+              triageConfidence = triageRes.dimensions.confidence;
+              suggestedTier = resolve(
+                triageRes.dimensions.scores,
+                triageRes.dimensions.risk_flags,
+                triageRes.dimensions.confidence,
+                triageRes.dimensions.needs_repo_context,
+              );
+            } else {
+              suggestedTier = triageRes.tier ?? cfg.triage.fallback_tier;
+            }
+            sessionStore.setTriage(turnKey, {
+              tier: suggestedTier,
+              confidence: triageConfidence,
+              reason: triageRes.reason,
+              cachedAt: Date.now(),
+            });
+            effectiveTier = suggestedTier;
+          }
+
+          if (!session) {
+            session = createInitialSessionState(effectiveTier);
+          } else if (activeMode === 'enforce' || !cfg.policy.sticky_tier) {
+            session.tier = effectiveTier;
+          }
+          sessionStore.setSession(sessionKey, session);
+        } else {
+          // CONTINUATION: skip triage entirely; read sticky tier from session store (I3/I4).
+          const cachedTurn = sessionStore.getTriage(turnKey);
+          if (session) {
+            effectiveTier = session.tier;
+            suggestedTier = cachedTurn?.tier ?? session.tier;
+          } else if (cachedTurn) {
+            effectiveTier = cachedTurn.tier;
+            suggestedTier = cachedTurn.tier;
+          }
+        }
+      } catch (err) {
+        failOpenTriggered = true;
+        console.error(
+          `[MIA] I10 Fail-Open activated due to policy/pipeline error: ${sanitizeErrorForLog(err)}`,
+        );
+        suggestedTier = cfg.triage.fallback_tier;
+        effectiveTier = cfg.triage.fallback_tier;
+      }
+
+      if (!failOpenTriggered && activeMode === 'enforce' && effectiveTier) {
+        const mapped = mapTier(effectiveTier, cfg);
+        executedModel = mapped.coder;
+        if (rawBodyBytes && executedModel !== decodedRequest.model) {
+          // Enforce mode only: rewrite model field when tier selects a different coder model.
+          try {
+            const parsedObj = JSON.parse(new TextDecoder().decode(rawBodyBytes)) as Record<
+              string,
+              unknown
+            >;
+            parsedObj.model = executedModel;
+            forwardedBodyBytes = new TextEncoder().encode(JSON.stringify(parsedObj));
+          } catch {
+            // I10: if rewrite fails, fall back to original bytes
+            forwardedBodyBytes = rawBodyBytes;
+          }
+        }
+      } else {
+        // Shadow, advise, or I10 fail-open: forward ORIGINAL rawBodyBytes untouched (I2).
+        forwardedBodyBytes = rawBodyBytes;
+        executedModel = failOpenTriggered
+          ? cfg.default_model
+          : (decodedRequest.model || cfg.default_model);
+      }
+
+      const overheadMs = performance.now() - policyStart;
+      options.onRoutingDecision?.({
+        requestId,
+        mode: activeMode,
+        classification,
+        tier: effectiveTier,
+        suggestedTier,
+        executedModel: executedModel ?? cfg.default_model,
+        overheadMs,
+        shadowTriagePromise,
+      });
+    }
 
     let leg2Headers = new Headers();
     let leg2Body: Uint8Array | null = null;
@@ -167,7 +400,7 @@ export function createAnthropicProxyApp(
               method: request.method,
               pathWithQuery,
               headers: request.headers,
-              bodyBytes: rawBodyBytes,
+              bodyBytes: forwardedBodyBytes,
               signal: upstreamAbort.signal,
               baseUrl: options.openaiUpstreamBaseUrl ?? options.upstreamBaseUrl,
               apiKey: options.openaiApiKey,
@@ -177,7 +410,7 @@ export function createAnthropicProxyApp(
               method: request.method,
               pathWithQuery,
               headers: request.headers,
-              bodyBytes: rawBodyBytes,
+              bodyBytes: forwardedBodyBytes,
               signal: upstreamAbort.signal,
               baseUrl: options.upstreamBaseUrl,
               apiKey: options.apiKey,
@@ -195,7 +428,12 @@ export function createAnthropicProxyApp(
       recordLedgerEvent({
         requestId,
         startMs,
-        model: decodedRequest?.model ?? null,
+        sessionKey,
+        turnKey,
+        client: clientId,
+        mode: activeMode,
+        tier: suggestedTier,
+        coderModel: executedModel,
         meta: null,
         outcome: 'failure',
         error: upstreamAbort.signal.aborted ? 'Client aborted request' : errMsg,
@@ -249,10 +487,48 @@ export function createAnthropicProxyApp(
     void observedPromise
       .then((meta) => {
         options.onResponseMetadata?.(meta);
+
+        let actualCost: number | null = null;
+        let wouldHaveCost: number | null = null;
+        let finalTier: Tier | undefined = suggestedTier;
+        let finalConfidence = triageConfidence;
+        let thinkerModel: string | null = null;
+        const modelForCost = executedModel ?? meta?.model ?? decodedRequest?.model ?? null;
+
+        if (options.config && sessionStore) {
+          const cachedAfter = turnKey ? sessionStore.getTriage(turnKey) : undefined;
+          const sessionAfter = sessionKey ? sessionStore.getSession(sessionKey) : undefined;
+          finalTier = cachedAfter?.tier ?? sessionAfter?.tier ?? suggestedTier;
+          finalConfidence = cachedAfter?.confidence ?? triageConfidence;
+
+          if (finalTier) {
+            const mapped = mapTier(finalTier, options.config);
+            thinkerModel = mapped.thinker;
+            const tokCounts = {
+              tok_in: meta?.usage.input ?? 0,
+              tok_out: meta?.usage.output ?? 0,
+              tok_cache_read: meta?.usage.cacheRead ?? 0,
+              tok_cache_write: meta?.usage.cacheWrite ?? 0,
+              tok_thinking: meta?.usage.thinking ?? 0,
+            };
+            actualCost = computeCostUsd(modelForCost, tokCounts, options.pricingPath);
+            wouldHaveCost = computeCostUsd(mapped.coder, tokCounts, options.pricingPath);
+          }
+        }
+
         recordLedgerEvent({
           requestId,
           startMs,
-          model: decodedRequest?.model ?? null,
+          sessionKey,
+          turnKey,
+          client: clientId,
+          mode: activeMode,
+          tier: finalTier ?? null,
+          thinkerModel,
+          coderModel: modelForCost,
+          costUsd: actualCost,
+          wouldHaveCost,
+          triageConfidence: finalConfidence,
           meta,
           outcome: clientAborted || upstreamRes.status >= 400 ? 'failure' : 'success',
           error: clientAborted
@@ -261,12 +537,47 @@ export function createAnthropicProxyApp(
               ? `HTTP ${upstreamRes.status}`
               : null,
         });
+
+        // If async shadow triage finished after response, backfill ledger row
+        if (shadowTriagePromise && options.ledger && options.config && sessionStore) {
+          const cfg = options.config;
+          const ledgerRef = options.ledger;
+          const tokCounts = {
+            tok_in: meta?.usage.input ?? 0,
+            tok_out: meta?.usage.output ?? 0,
+            tok_cache_read: meta?.usage.cacheRead ?? 0,
+            tok_cache_write: meta?.usage.cacheWrite ?? 0,
+            tok_thinking: meta?.usage.thinking ?? 0,
+          };
+          void shadowTriagePromise.then(() => {
+            const finalTurn = turnKey ? sessionStore.getTriage(turnKey) : undefined;
+            if (!finalTurn) return;
+            const finalMapped = mapTier(finalTurn.tier, cfg);
+            const finalWouldHaveCost = computeCostUsd(
+              finalMapped.coder,
+              tokCounts,
+              options.pricingPath,
+            );
+            ledgerRef.updateShadowTriage(
+              requestId,
+              finalTurn.tier,
+              finalMapped.thinker,
+              finalWouldHaveCost,
+              finalTurn.confidence,
+            );
+          });
+        }
       })
       .catch((err) => {
         recordLedgerEvent({
           requestId,
           startMs,
-          model: decodedRequest?.model ?? null,
+          sessionKey,
+          turnKey,
+          client: clientId,
+          mode: activeMode,
+          tier: suggestedTier,
+          coderModel: executedModel,
           meta: null,
           outcome: 'failure',
           error: err instanceof Error ? err.message : 'Stream observation error',
@@ -294,6 +605,18 @@ export function createAnthropicProxyApp(
           }
         }
       });
+
+    if (activeMode === 'advise' && suggestedTier && effectiveTier) {
+      const advHeaders = new Headers(response.headers);
+      advHeaders.set('X-Mia-Mode', 'advise');
+      advHeaders.set('X-Mia-Tier', effectiveTier);
+      advHeaders.set('X-Mia-Suggested-Tier', suggestedTier);
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: advHeaders,
+      });
+    }
 
     return response;
   }

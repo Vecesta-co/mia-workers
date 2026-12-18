@@ -14,7 +14,7 @@ This file tracks the honest engineering state of each module in MIA.
 | Session Identity | `src/session/` | Yes | Yes | P3 | Edge cases (7/7), turn detection, 10k-session stress (`p95 < 5ms`), and cross-format consistency verified (see `P3_EVIDENCE.md`). |
 | Stage 1 Free Triage | `src/triage/` | Yes | Yes (A–D) | P4 (A–D) | Redactor stress, I5 fail-safe guard, keypool & scorer verified; live round-trip (E) DEFERRED (see `P4_EVIDENCE.md`). |
 | Pure Policy Engine | `src/policy/` | Yes | Yes | P5 | 22 golden cases, 1000x determinism, `mapTier` (monotonic ladder), `translateThinking`, capability guards, and I7 zero-I/O static gate verified (see `P5_EVIDENCE.md`). |
-| Pipeline & Shadow Mode | `src/core/pipeline.ts`, `src/core/modes.ts` | Yes | No | — | Not yet wired into `src/ingress/server.ts`; pending P6. |
+| Pipeline & Shadow Mode | `src/core/pipeline.ts`, `src/core/modes.ts`, `src/ingress/server.ts` | Yes | Yes | P6 | Wired into ingress (`shadow`/`advise`/`enforce`), byte-fidelity preserved, `CONTINUATION p95=0.193ms`, `NEW_TURN p95=0.774ms`; live savings DEFERRED (see `P6_EVIDENCE.md`). |
 | Watchdog & Budgets | `src/watchdog/`, `src/core/budgets.ts` | Yes | No | — | Escalation and budget checks present; 1000-turn chaos audit pending P7. |
 | OpenAI & `_template` | `src/adapters/openai/`, `src/adapters/_template/`, `src/upstream/openai.ts` | Yes | No | — | Pending Aider/OpenCode real-task verification in P8. |
 | Context Providers | `src/context/` | Yes | No | — | `builtin` and `graphify` loaders present; 500-file p95 audit pending P9. |
