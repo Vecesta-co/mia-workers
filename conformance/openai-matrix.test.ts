@@ -188,6 +188,67 @@ describe('P8 OpenAI Matrix, Pipeline Wiring, Watchdog Degradation & _template Ha
     expect(m429.body.equals(d429.body)).toBe(true);
   });
 
+  it('Step 0: upstream 400/401/429/503 byte-identical + mid-stream client abort emits I9 ledger event', async () => {
+    for (const statusCode of [400, 401, 429, 503]) {
+      const errBody = `{"error":{"type":"err_${statusCode}","message":"fail ${statusCode}"}}`;
+      const upstream = await startMockUpstream((_req, _body, res) => {
+        res.writeHead(statusCode, { 'content-type': 'application/json', 'x-err': `e-${statusCode}` });
+        res.end(errBody);
+      });
+      cleanups.push(() => upstream.close());
+      const proxy = await startIngressServer({ port: 0, openaiUpstreamBaseUrl: upstream.baseUrl });
+      cleanups.push(() => proxy.close());
+
+      const direct = await rawHttp({ url: `${upstream.baseUrl}/v1/chat/completions`, method: 'POST', body: Buffer.from('{}') });
+      const viaMia = await rawHttp({ url: `http://${proxy.host}:${proxy.port}/v1/chat/completions`, method: 'POST', body: Buffer.from('{}') });
+      expect(viaMia.status).toBe(statusCode);
+      expect(viaMia.headers['x-err']).toBe(`e-${statusCode}`);
+      expect(viaMia.body.equals(direct.body)).toBe(true);
+    }
+
+    // Mid-stream abort + I9 ledger event
+    const ledger = new MeasurementLedger(':memory:');
+    cleanups.push(() => ledger.close());
+    let upstreamAborted = false;
+    const proxyAbort = await startIngressServer({
+      port: 0,
+      ledger,
+      fetchFn: async (_url, init) => {
+        init?.signal?.addEventListener('abort', () => {
+          upstreamAborted = true;
+        });
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'));
+          },
+        });
+        return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      },
+    });
+    cleanups.push(() => proxyAbort.close());
+
+    await new Promise<void>((resolve) => {
+      const target = new URL(`http://${proxyAbort.host}:${proxyAbort.port}/v1/chat/completions`);
+      const req = http.request(
+        { hostname: target.hostname, port: Number(target.port), path: target.pathname, method: 'POST' },
+        (res) => {
+          res.once('data', () => {
+            req.destroy();
+            setTimeout(resolve, 60);
+          });
+        },
+      );
+      req.on('error', () => {});
+      req.write('{"model":"gpt-4o","stream":true,"messages":[]}');
+      req.end();
+    });
+
+    expect(upstreamAborted).toBe(true);
+    const events = ledger.getEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0].outcome).toBe('failure');
+  });
+
   it('B: OpenAI >1MB payload, split multi-byte UTF-8, backpressure, and mid-stream abort + I9 ledger event', async () => {
     const big = 'Z'.repeat(1_100_000);
     const largeReq = Buffer.from(JSON.stringify({ model: 'gpt-4o', stream: false, messages: [{ role: 'user', content: big }] }));
