@@ -261,4 +261,89 @@ describe('MIA Safety Net & Chaos Suite', () => {
 
     infoSpy.mockRestore();
   });
+
+  it('GATE (P7.F): randomized burst 1000-turn chaos suite reports wall-clock with 100% catch, 0 oscillation, and >2-bump = 0', () => {
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const t0 = performance.now();
+
+    // Deterministic LCG PRNG for reproducible random order and multi-signal bursts
+    let seed = 0x5f3759df;
+    const nextRand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+
+    let injectedTurns = 0;
+    let caughtTurns = 0;
+    let oscillationCount = 0;
+    let overTwoBumpViolations = 0;
+
+    for (let turn = 0; turn < 1000; turn += 1) {
+      const firedTriggers = new Set<string>();
+      let bumps = 0;
+      let tier: Tier = 'smallest';
+      const r = nextRand();
+
+      // Inject 1-3 random failure signals (including multi-signal bursts in random order)
+      const messages: MiaMessage[] = [];
+      const triggerMalformed = r < 0.35;
+      const triggerSameFile = r >= 0.25 && r < 0.65;
+      const triggerTestFail = r >= 0.55;
+
+      if (triggerMalformed) {
+        messages.push({ role: 'assistant', content: [{ type: 'tool_use', name: 'Edit', input: '{broken' }] });
+        messages.push({ role: 'user', content: [{ type: 'tool_result', content: 'tool_use_error: invalid json' }] });
+      }
+      if (triggerSameFile) {
+        messages.push({ role: 'assistant', content: [{ name: 'Edit', input: { file_path: 'src/core.ts' } }] });
+        messages.push({ role: 'assistant', content: [{ name: 'Edit', input: { file_path: 'src/core.ts' } }] });
+        messages.push({ role: 'assistant', content: [{ name: 'Edit', input: { file_path: 'src/core.ts' } }] });
+      }
+      if (triggerTestFail) {
+        messages.push({ role: 'tool', content: 'Test failed: error 1' });
+        messages.push({ role: 'tool', content: 'Test failed: error 2' });
+      }
+
+      injectedTurns += 1;
+      const signals = extractTurnSignals(messages);
+      let caught = false;
+
+      // Evaluate up to 4 mid-turn steps within the same turn to stress monotonicity & 2-bump ceiling
+      for (let step = 0; step < 4; step += 1) {
+        const prevIdx = TIERS.indexOf(tier);
+        const res = evaluateEscalation(tier, signals, bumps, {
+          isMidTurn: true,
+          firedTriggers,
+        });
+        const nextIdx = TIERS.indexOf(res.tier);
+        if (nextIdx < prevIdx) {
+          oscillationCount += 1;
+        }
+        if (res.bumps > 2) {
+          overTwoBumpViolations += 1;
+        }
+        if (res.escalated) {
+          caught = true;
+        }
+        tier = res.tier;
+        bumps = res.bumps;
+      }
+
+      if (caught) {
+        caughtTurns += 1;
+      }
+    }
+
+    const wallClockMs = performance.now() - t0;
+    console.info(
+      `[P7 Chaos] 1000 randomized burst turns completed in ${wallClockMs.toFixed(2)}ms (caught=${caughtTurns}/${injectedTurns}, oscillations=${oscillationCount}, >2bumps=${overTwoBumpViolations})`,
+    );
+
+    expect(caughtTurns).toBe(injectedTurns);
+    expect(oscillationCount).toBe(0);
+    expect(overTwoBumpViolations).toBe(0);
+    expect(wallClockMs).toBeLessThan(2000);
+
+    infoSpy.mockRestore();
+  });
 });

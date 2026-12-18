@@ -11,6 +11,7 @@ import { decodeOpenAiRequest } from '../adapters/openai/decode.js';
 import { encodeTransparentOpenAiResponse } from '../adapters/openai/encode.js';
 import type { ObservedOpenAiResponse } from '../adapters/openai/stream.js';
 import type { MiaConfig } from '../config/schema.js';
+import { checkBudgets, type SpendTracking } from '../core/budgets.js';
 import { resolveActiveMode, type MiaMode } from '../core/modes.js';
 import { sanitizeErrorForLog } from '../core/pipeline.js';
 import { computeCostUsd } from '../ledger/cost.js';
@@ -25,6 +26,9 @@ import { FreeProviderKeypool } from '../triage/keypool.js';
 import { scoreTriage } from '../triage/score.js';
 import { forwardToAnthropic } from '../upstream/anthropic.js';
 import { forwardToOpenAi } from '../upstream/openai.js';
+import { evaluateEscalation } from '../watchdog/escalate.js';
+import { extractTurnSignals } from '../watchdog/signals.js';
+import { swapTopLevelModelInJsonBytes } from './model-swap.js';
 import { resolveRecordDir, writeRecordedExchange } from './record.js';
 
 export const INGRESS_HOST = '127.0.0.1';
@@ -55,6 +59,7 @@ export interface AnthropicProxyOptions {
   keypool?: FreeProviderKeypool;
   triageFetchFn?: typeof fetch;
   pricingPath?: string;
+  spend?: SpendTracking;
   beforePolicyHook?: () => void;
   onRoutingDecision?: (decision: RoutingDecisionInfo) => void;
   /** P8: OpenAI routes can be disabled to isolate the P1 Anthropic surface. */
@@ -105,6 +110,7 @@ export function createAnthropicProxyApp(
     client?: string | null;
     mode?: string | null;
     tier?: string | null;
+    escalations?: number;
     thinkerModel?: string | null;
     coderModel: string | null;
     costUsd?: number | null;
@@ -124,7 +130,7 @@ export function createAnthropicProxyApp(
         client: params.client ?? 'anthropic-passthrough',
         mode: params.mode ?? 'passthrough',
         tier: params.tier ?? null,
-        escalations: 0,
+        escalations: params.escalations ?? 0,
         thinker_model: params.thinkerModel ?? null,
         coder_model: params.coderModel ?? params.meta?.model ?? null,
         tok_in: params.meta?.usage.input ?? 0,
@@ -216,6 +222,8 @@ export function createAnthropicProxyApp(
     let effectiveTier: Tier | undefined;
     let suggestedTier: Tier | undefined;
     let triageConfidence = 1.0;
+    let escalationCount = 0;
+    let budgetRejectionError: string | null = null;
     let executedModel: string | null = decodedRequest?.model ?? null;
     let shadowTriagePromise: Promise<void> | undefined;
     let failOpenTriggered = false;
@@ -327,16 +335,54 @@ export function createAnthropicProxyApp(
 
           if (!session) {
             session = createInitialSessionState(effectiveTier);
-          } else if (activeMode === 'enforce' || !cfg.policy.sticky_tier) {
-            session.tier = effectiveTier;
+          } else {
+            session.escalation_count = 0;
+            session.fired_triggers = [];
+            if (activeMode === 'enforce' || !cfg.policy.sticky_tier) {
+              session.tier = effectiveTier;
+            }
           }
+
+          // P7: De-escalation allowed ONLY at NEW_TURN boundary when plan_complete && mechanical
+          if (activeMode === 'enforce') {
+            const newTurnSignals = extractTurnSignals(decodedRequest.messages);
+            const deesc = evaluateEscalation(effectiveTier, newTurnSignals, 0, {
+              isMidTurn: false,
+            });
+            if (deesc.deescalated) {
+              effectiveTier = deesc.tier;
+              session.tier = deesc.tier;
+            }
+          }
+
           sessionStore.setSession(sessionKey, session);
         } else {
-          // CONTINUATION: skip triage entirely; read sticky tier from session store (I3/I4).
+          // CONTINUATION: skip triage entirely; read sticky tier & run watchdog (I3/I4/I8).
           const cachedTurn = sessionStore.getTriage(turnKey);
+          const signals = extractTurnSignals(decodedRequest.messages);
           if (session) {
             effectiveTier = session.tier;
             suggestedTier = cachedTurn?.tier ?? session.tier;
+            escalationCount = session.escalation_count;
+
+            if (activeMode === 'enforce') {
+              const fired = new Set(session.fired_triggers ?? []);
+              const esc = evaluateEscalation(
+                effectiveTier,
+                signals,
+                session.escalation_count,
+                { isMidTurn: true, firedTriggers: fired },
+              );
+              if (esc.escalated) {
+                effectiveTier = esc.tier;
+                suggestedTier = esc.tier;
+                session.tier = esc.tier;
+                session.escalation_count = esc.bumps;
+                session.fired_triggers = [...fired];
+                escalationCount = esc.bumps;
+                sessionStore.setSession(sessionKey, session);
+              }
+            }
           } else if (cachedTurn) {
             effectiveTier = cachedTurn.tier;
             suggestedTier = cachedTurn.tier;
@@ -351,22 +397,56 @@ export function createAnthropicProxyApp(
         effectiveTier = cfg.triage.fallback_tier;
       }
 
+      // P7: Hard Budget Ceilings (I6) — never silent overspend in enforce mode
+      if (!failOpenTriggered && activeMode === 'enforce' && effectiveTier) {
+        const currentSpend =
+          options.spend ??
+          (options.ledger ? options.ledger.getSpendTotals(sessionKey, turnKey) : undefined);
+        if (currentSpend) {
+          const budgetCheck = checkBudgets(currentSpend, cfg.budgets, effectiveTier);
+          if (!budgetCheck.allowed) {
+            budgetRejectionError = budgetCheck.error ?? 'Budget ceiling exceeded (I6).';
+            console.warn(`[MIA Budget I6] ${budgetRejectionError}`);
+          } else if (budgetCheck.action === 'downgrade' && budgetCheck.targetTier) {
+            console.warn(`[MIA Budget I6] ${budgetCheck.error}`);
+            effectiveTier = budgetCheck.targetTier;
+          }
+        }
+      }
+
+      if (budgetRejectionError) {
+        recordLedgerEvent({
+          requestId,
+          startMs,
+          sessionKey,
+          turnKey,
+          client: clientId,
+          mode: activeMode,
+          tier: effectiveTier,
+          escalations: escalationCount,
+          coderModel: executedModel,
+          meta: null,
+          outcome: 'failure',
+          error: budgetRejectionError,
+        });
+        return new Response(
+          JSON.stringify({
+            type: 'error',
+            error: {
+              type: 'budget_exceeded',
+              message: budgetRejectionError,
+            },
+          }),
+          { status: 429, headers: { 'content-type': 'application/json' } },
+        );
+      }
+
       if (!failOpenTriggered && activeMode === 'enforce' && effectiveTier) {
         const mapped = mapTier(effectiveTier, cfg);
         executedModel = mapped.coder;
         if (rawBodyBytes && executedModel !== decodedRequest.model) {
-          // Enforce mode only: rewrite model field when tier selects a different coder model.
-          try {
-            const parsedObj = JSON.parse(new TextDecoder().decode(rawBodyBytes)) as Record<
-              string,
-              unknown
-            >;
-            parsedObj.model = executedModel;
-            forwardedBodyBytes = new TextEncoder().encode(JSON.stringify(parsedObj));
-          } catch {
-            // I10: if rewrite fails, fall back to original bytes
-            forwardedBodyBytes = rawBodyBytes;
-          }
+          // Enforce mode only: swap top-level "model" value in raw bytes without JSON.parse->stringify (I2).
+          forwardedBodyBytes = swapTopLevelModelInJsonBytes(rawBodyBytes, executedModel);
         }
       } else {
         // Shadow, advise, or I10 fail-open: forward ORIGINAL rawBodyBytes untouched (I2).
@@ -524,6 +604,7 @@ export function createAnthropicProxyApp(
           client: clientId,
           mode: activeMode,
           tier: finalTier ?? null,
+          escalations: escalationCount,
           thinkerModel,
           coderModel: modelForCost,
           costUsd: actualCost,

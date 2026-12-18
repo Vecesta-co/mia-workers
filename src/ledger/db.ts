@@ -283,6 +283,32 @@ export class MeasurementLedger {
     return this.stmtSelectAll.all();
   }
 
+  getSpendTotals(sessionKey?: string | null, turnKey?: string | null): {
+    turn: number;
+    session: number;
+    day: number;
+  } {
+    const dayPrefix = new Date().toISOString().slice(0, 10);
+    const dayRow = this.db
+      .prepare("SELECT COALESCE(SUM(cost_usd), 0) AS total FROM events WHERE ts LIKE ? || '%'")
+      .get(dayPrefix) as { total: number };
+    const sessionRow = sessionKey
+      ? (this.db
+          .prepare('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM events WHERE session_key = ?')
+          .get(sessionKey) as { total: number })
+      : { total: 0 };
+    const turnRow = turnKey
+      ? (this.db
+          .prepare('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM events WHERE turn_key = ?')
+          .get(turnKey) as { total: number })
+      : { total: 0 };
+    return {
+      turn: Number(turnRow.total ?? 0),
+      session: Number(sessionRow.total ?? 0),
+      day: Number(dayRow.total ?? 0),
+    };
+  }
+
   recordBenchRun(run: BenchRunRow): void {
     this.stmtInsertBenchRun.run(
       run.run_id,

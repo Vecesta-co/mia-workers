@@ -10,6 +10,7 @@ export interface SessionState {
   token_burn: number;
   file_edit_counts: Record<string, number>;
   tool_errors: number;
+  fired_triggers?: string[];
 }
 
 export interface TriageCacheEntry {

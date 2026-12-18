@@ -15,7 +15,7 @@ This file tracks the honest engineering state of each module in MIA.
 | Stage 1 Free Triage | `src/triage/` | Yes | Yes (A–D) | P4 (A–D) | Redactor stress, I5 fail-safe guard, keypool & scorer verified; live round-trip (E) DEFERRED (see `P4_EVIDENCE.md`). |
 | Pure Policy Engine | `src/policy/` | Yes | Yes | P5 | 22 golden cases, 1000x determinism, `mapTier` (monotonic ladder), `translateThinking`, capability guards, and I7 zero-I/O static gate verified (see `P5_EVIDENCE.md`). |
 | Pipeline & Shadow Mode | `src/core/pipeline.ts`, `src/core/modes.ts`, `src/ingress/server.ts` | Yes | Yes | P6 | Wired into ingress (`shadow`/`advise`/`enforce`), byte-fidelity preserved, `CONTINUATION p95=0.193ms`, `NEW_TURN p95=0.774ms`; live savings DEFERRED (see `P6_EVIDENCE.md`). |
-| Watchdog & Budgets | `src/watchdog/`, `src/core/budgets.ts` | Yes | No | — | Escalation and budget checks present; 1000-turn chaos audit pending P7. |
+| Watchdog & Budgets | `src/watchdog/`, `src/core/budgets.ts` | Yes | Yes | P7 | I8 monotonicity, de-escalation, SQLite-seeded hard budgets (I6), ingress wiring, and 1000-turn chaos (`91ms`, 0 oscillation) verified; live enforce+escalation depends on deferred free triage key (see `P7_EVIDENCE.md`). |
 | OpenAI & `_template` | `src/adapters/openai/`, `src/adapters/_template/`, `src/upstream/openai.ts` | Yes | No | — | Pending Aider/OpenCode real-task verification in P8. |
 | Context Providers | `src/context/` | Yes | No | — | `builtin` and `graphify` loaders present; 500-file p95 audit pending P9. |
 | Benchmark & Release | `src/cli/bench.ts`, `src/cli/init.ts`, `bench/` | Yes | No | — | Only fixture replay exists; live `mia bench --mode live` numbers pending P10. |
