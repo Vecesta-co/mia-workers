@@ -117,8 +117,11 @@ export function generateReportMarkdown(
   const latestMia = benchRuns.find((r) => r.mode === 'mia');
 
   if (latestBaseline || latestMia) {
+    const sourceDriver = latestMia?.driver ?? latestBaseline?.driver ?? 'fixture';
     lines.push(
       `## Benchmark Comparison (Baseline vs MIA)`,
+      `**SOURCE: ${sourceDriver}**${sourceDriver === 'fixture' ? ' (synthetic deterministic harness — not measured live savings)' : ' (measured live upstream run)'}`,
+      ``,
       `| Mode | Driver | Repos | Tasks | Passed | Pass Rate | Total Cost (USD) | Delta vs Baseline | Wall-Clock (ms) |`,
       `|---|---|---|---|---|---|---|---|---|`,
     );

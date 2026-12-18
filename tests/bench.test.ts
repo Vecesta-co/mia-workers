@@ -75,6 +75,7 @@ describe('Benchmark Runner (30 Tasks / 3 Repos), Report Table & CLI Init/Doctor'
     expect(reportExit).toBe(0);
     const md = reportLines.join('\n');
     expect(md).toContain('## Benchmark Comparison (Baseline vs MIA)');
+    expect(md).toContain('**SOURCE: fixture**');
     expect(md).toContain('| baseline | fixture | 3 | 30 | 30 | 100.0% |');
     expect(md).toContain('| mia | fixture | 3 | 30 | 30 | 100.0% |');
     expect(md).toContain('## Benchmark Per-Repo Breakdown');

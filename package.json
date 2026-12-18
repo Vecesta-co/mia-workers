@@ -1,11 +1,35 @@
 {
   "name": "mia-router",
-  "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0-rc.1",
+  "description": "Local routing proxy between AI coding CLIs and LLM providers: free Stage 1 complexity scoring, pure Stage 2 policy routing, and byte-faithful passthrough.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mia-router/mia.git"
+  },
+  "keywords": [
+    "llm",
+    "proxy",
+    "routing",
+    "anthropic",
+    "openai",
+    "claude-code",
+    "aider",
+    "opencode"
+  ],
   "type": "module",
   "bin": {
-    "mia": "./dist/cli/index.js"
+    "mia": "./dist/cli/index.js",
+    "mia-router": "./dist/cli/index.js"
   },
+  "files": [
+    "dist/",
+    "pricing.yaml",
+    "schema/",
+    "mia.config.example.yaml",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "mia": "tsx src/cli/index.ts",
     "bench": "node -e \"require('fs').rmSync('./data/mia-bench.db',{force:true})\" && tsx src/cli/index.ts bench --mode baseline --db ./data/mia-bench.db && tsx src/cli/index.ts bench --mode mia --db ./data/mia-bench.db && tsx src/cli/index.ts report --format markdown --db ./data/mia-bench.db",
