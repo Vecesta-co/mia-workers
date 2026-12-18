@@ -23,7 +23,7 @@ This file defines non-negotiable rules for any AI agent or contributor working o
 - **I3:** Tier immutable within a turn, except a logged escalation.
 - **I4:** No model switch mid-turn (preserves prompt cache). Escalation is the sole exception.
 - **I5:** Paid keys and raw source code **NEVER** reach free triage providers. Redaction is mandatory.
-- **I6:** Budgets are **HARD** ceilings, not warnings.
+- **I6:** Budgets are **HARD** ceilings, not warnings. (`I6` takes precedence over `I1` in `enforce` mode: when `per_session_usd` or `per_day_usd` is reached, MIA returns HTTP `429` `budget_exceeded` rather than silently overspending.)
 - **I7:** `src/policy/` is **PURE**: zero I/O, network, `fs`, or clock (`Date.now()`). Unit-testable.
 - **I8:** Escalation monotonic, max 2 bumps per turn. No oscillation.
 - **I9:** Exactly one ledger event per request, including failures.

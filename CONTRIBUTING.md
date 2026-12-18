@@ -22,5 +22,5 @@ pnpm test
 Start from `src/adapters/_template/` and follow `src/adapters/_template/README.md`:
 1. Copy `src/adapters/_template/` to `src/adapters/<name>/`.
 2. Implement `decode.ts` (read-only copy for metadata), `stream.ts` (zero-buffer SSE/chunk observer), and `encode.ts` (pull-driven tee).
-3. Add a byte-diff conformance test in `conformance/<name>.test.ts` verifying `Buffer.compare(miaBytes, directBytes) === 0`.
+3. Add a byte-diff conformance test in `conformance/<name>.test.ts` calling `assertAdapterConformance()` from `src/adapters/_template/conformance.ts` and verifying `Buffer.compare(miaBytes, directBytes) === 0`.
 4. Run `pnpm build && pnpm test`.

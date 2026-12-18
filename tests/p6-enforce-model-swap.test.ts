@@ -130,4 +130,28 @@ describe('P7 Step 0: Enforce Mode I2-Safe Model Swap', () => {
     expect(receivedBodies).toHaveLength(1);
     expect(receivedBodies[0].equals(expectedForwarded)).toBe(true);
   });
+
+  it('handles nested "model" decoys, escaped quotes, and both shorter->longer and longer->shorter length deltas', async () => {
+    const { swapTopLevelModelInJsonBytes } = await import('../src/ingress/model-swap.js');
+
+    // 1. Nested "model" decoy inside tools & messages + escaped quote in content
+    const decoyJson =
+      '{\n  "tools": [{"name": "fn", "parameters": {"model": "decoy-1"}}],\n  "messages": [{"role": "user", "content": "Say \\"model\\": \\"decoy-2\\""}],\n  "model": "gpt-4o-mini"\n}';
+    const swappedLonger = swapTopLevelModelInJsonBytes(
+      Buffer.from(decoyJson, 'utf8'),
+      'claude-opus-4-20250514',
+    );
+    const expectedLonger =
+      '{\n  "tools": [{"name": "fn", "parameters": {"model": "decoy-1"}}],\n  "messages": [{"role": "user", "content": "Say \\"model\\": \\"decoy-2\\""}],\n  "model": "claude-opus-4-20250514"\n}';
+    expect(Buffer.from(swappedLonger).equals(Buffer.from(expectedLonger, 'utf8'))).toBe(true);
+
+    // 2. Longer -> shorter model name
+    const swappedShorter = swapTopLevelModelInJsonBytes(
+      Buffer.from(expectedLonger, 'utf8'),
+      'o3',
+    );
+    const expectedShorter =
+      '{\n  "tools": [{"name": "fn", "parameters": {"model": "decoy-1"}}],\n  "messages": [{"role": "user", "content": "Say \\"model\\": \\"decoy-2\\""}],\n  "model": "o3"\n}';
+    expect(Buffer.from(swappedShorter).equals(Buffer.from(expectedShorter, 'utf8'))).toBe(true);
+  });
 });

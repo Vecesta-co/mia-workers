@@ -1,4 +1,7 @@
-import { filterResponseHeaders } from '../anthropic/encode.js';
+import {
+  filterResponseHeaders,
+  type TransparentTeeHooks,
+} from '../anthropic/encode.js';
 import { extractOpenAiUsageFromJson } from './decode.js';
 import {
   observeOpenAiSseStream,
@@ -55,6 +58,7 @@ async function collectObserverBytes(
 export function encodeTransparentOpenAiResponse(
   upstreamResponse: Response,
   onClientCancel: () => void,
+  hooks?: TransparentTeeHooks,
 ): TeedOpenAiResponse {
   const headers = filterResponseHeaders(upstreamResponse.headers);
 
@@ -101,10 +105,16 @@ export function encodeTransparentOpenAiResponse(
             return;
           }
           if (value) {
+            if (hooks?.onUpstreamChunk) {
+              hooks.onUpstreamChunk(new Uint8Array(value));
+            }
             if (!observerClosed) {
               observerController.enqueue(value);
             }
             controller.enqueue(value);
+            if (hooks?.onClientChunk) {
+              hooks.onClientChunk(new Uint8Array(value));
+            }
           }
         } catch (err) {
           closeObserver();

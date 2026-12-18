@@ -85,7 +85,7 @@ default_model: claude-sonnet-4-20250514
 
 ## Limitations
 
-- Routing pipeline is not yet connected to the HTTP ingress (scheduled for P6).
+- Routing pipeline is wired for same-protocol passthrough (Anthropic-to-Anthropic and OpenAI-to-OpenAI). Cross-protocol translation (e.g. OpenAI client -> Anthropic upstream) is out of scope for v0.1.
 - No live benchmark measurements exist yet; fixture benchmarks are synthetic and not evidence of real-world savings.
 - No browser UI in v1; all interaction is via CLI and YAML config.
 - Built-in context indexing uses regex-based symbol extraction rather than native `tree-sitter` binaries.

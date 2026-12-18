@@ -21,6 +21,9 @@
 5. **No Telemetry**
    - MIA sends zero analytics, crash reports, or usage telemetry to any third party. All ledger data stays in local SQLite (`./data/mia-measurement.db`).
 
+6. **Hard Budget Precedence (`I6` over `I1`)**
+   - In `enforce` mode, `per_session_usd` and `per_day_usd` are hard ceilings: once reached, MIA returns HTTP `429` (`budget_exceeded`) and refuses upstream forwarding rather than allowing silent overspend.
+
 ## Reporting a Vulnerability
 
 Please report security issues privately via GitHub Security Advisories or by contacting the repository maintainers directly before public disclosure. Do not open public issues for secret-leak or bypass vulnerabilities.

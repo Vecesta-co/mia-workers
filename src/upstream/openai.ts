@@ -11,6 +11,7 @@ export interface OpenAiForwardOptions {
   baseUrl?: string;
   apiKey?: string;
   fetchFn?: typeof fetch;
+  onUpstreamRequest?: (info: { headers: Headers; bodyBytes: Uint8Array | null }) => void;
 }
 
 export async function forwardToOpenAi(
@@ -30,6 +31,11 @@ export async function forwardToOpenAi(
 
   const fetchImpl = options.fetchFn ?? fetch;
   const targetUrl = `${baseUrl}${options.pathWithQuery}`;
+
+  options.onUpstreamRequest?.({
+    headers: outboundHeaders,
+    bodyBytes: options.bodyBytes,
+  });
 
   return fetchImpl(targetUrl, {
     method: options.method,

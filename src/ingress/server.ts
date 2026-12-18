@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { serve, type ServerType } from '@hono/node-server';
 import { Hono } from 'hono';
-import type { MiaRequest, Tier } from '../canonical/types.js';
+import type { MiaRequest, MiaUsage, Tier } from '../canonical/types.js';
 import {
   decodeAnthropicRequest,
   type ObservedAnthropicResponse,
@@ -116,7 +116,7 @@ export function createAnthropicProxyApp(
     costUsd?: number | null;
     wouldHaveCost?: number | null;
     triageConfidence?: number | null;
-    meta: ObservedAnthropicResponse | null;
+    meta: { model: string | null; usage: MiaUsage } | null;
     outcome: 'success' | 'failure';
     error: string | null;
   }): void {
@@ -205,13 +205,13 @@ export function createAnthropicProxyApp(
       }
     }
 
-    // P6: Pipeline routing (shadow / advise / enforce) for POST /v1/messages when config is wired
+    // P6/P8: Pipeline routing (shadow / advise / enforce) for POST /v1/messages and POST /v1/chat/completions
     const url = new URL(request.url);
     const pathWithQuery = `${url.pathname}${url.search}`;
     const isMessagesRoute =
-      protocol === 'anthropic' &&
       request.method === 'POST' &&
-      url.pathname === '/v1/messages';
+      ((protocol === 'anthropic' && url.pathname === '/v1/messages') ||
+        (protocol === 'openai' && url.pathname === '/v1/chat/completions'));
 
     let forwardedBodyBytes = rawBodyBytes;
     let activeMode: MiaMode | null = null;
@@ -485,6 +485,12 @@ export function createAnthropicProxyApp(
               baseUrl: options.openaiUpstreamBaseUrl ?? options.upstreamBaseUrl,
               apiKey: options.openaiApiKey,
               fetchFn: options.fetchFn,
+              onUpstreamRequest: recordDir
+                ? ({ headers, bodyBytes }) => {
+                    leg2Headers = headers;
+                    leg2Body = bodyBytes ? new Uint8Array(bodyBytes) : null;
+                  }
+                : undefined,
             })
           : await forwardToAnthropic({
               method: request.method,
@@ -533,35 +539,133 @@ export function createAnthropicProxyApp(
       );
     }
 
+    const leg3Chunks: Uint8Array[] = [];
+    const leg4Chunks: Uint8Array[] = [];
+    const teeHooks = recordDir
+      ? {
+          onUpstreamChunk: (chunk: Uint8Array) => leg3Chunks.push(chunk),
+          onClientChunk: (chunk: Uint8Array) => leg4Chunks.push(chunk),
+        }
+      : undefined;
+
     if (protocol === 'openai') {
       const { response, observedPromise } = encodeTransparentOpenAiResponse(
         upstreamRes,
         abortUpstream,
+        teeHooks,
       );
 
       void observedPromise
         .then((meta) => {
           options.onOpenAiResponseMetadata?.(meta);
+          let actualCost: number | null = null;
+          let wouldHaveCost: number | null = null;
+          let finalTier: Tier | undefined = suggestedTier;
+          let finalConfidence = triageConfidence;
+          let thinkerModel: string | null = null;
+          const modelForCost = executedModel ?? meta?.model ?? decodedRequest?.model ?? null;
+
+          if (options.config && sessionStore) {
+            const cachedAfter = turnKey ? sessionStore.getTriage(turnKey) : undefined;
+            const sessionAfter = sessionKey ? sessionStore.getSession(sessionKey) : undefined;
+            finalTier = cachedAfter?.tier ?? sessionAfter?.tier ?? suggestedTier;
+            finalConfidence = cachedAfter?.confidence ?? triageConfidence;
+
+            if (finalTier) {
+              const mapped = mapTier(finalTier, options.config);
+              thinkerModel = mapped.thinker;
+              const tokCounts = {
+                tok_in: meta?.usage.input ?? 0,
+                tok_out: meta?.usage.output ?? 0,
+                tok_cache_read: meta?.usage.cacheRead ?? 0,
+                tok_cache_write: meta?.usage.cacheWrite ?? 0,
+                tok_thinking: meta?.usage.thinking ?? 0,
+              };
+              actualCost = computeCostUsd(modelForCost, tokCounts, options.pricingPath);
+              wouldHaveCost = computeCostUsd(mapped.coder, tokCounts, options.pricingPath);
+            }
+          }
+
+          recordLedgerEvent({
+            requestId,
+            startMs,
+            sessionKey,
+            turnKey,
+            client: clientId,
+            mode: activeMode,
+            tier: finalTier ?? null,
+            escalations: escalationCount,
+            thinkerModel,
+            coderModel: modelForCost,
+            costUsd: actualCost,
+            wouldHaveCost,
+            triageConfidence: finalConfidence,
+            meta,
+            outcome: clientAborted || upstreamRes.status >= 400 ? 'failure' : 'success',
+            error: clientAborted
+              ? 'Client aborted mid-stream'
+              : upstreamRes.status >= 400
+                ? `HTTP ${upstreamRes.status}`
+                : null,
+          });
+        })
+        .catch((err) => {
+          recordLedgerEvent({
+            requestId,
+            startMs,
+            sessionKey,
+            turnKey,
+            client: clientId,
+            mode: activeMode,
+            tier: suggestedTier,
+            coderModel: executedModel,
+            meta: null,
+            outcome: 'failure',
+            error: err instanceof Error ? err.message : 'Stream observation error',
+          });
         })
         .finally(() => {
           clientSignal.removeEventListener('abort', abortUpstream);
+          if (recordDir) {
+            try {
+              writeRecordedExchange(recordDir, {
+                method: request.method,
+                path: pathWithQuery,
+                status: upstreamRes.status,
+                leg1RequestHeaders: request.headers,
+                leg1RequestBody: rawBodyBytes,
+                leg2UpstreamHeaders: leg2Headers,
+                leg2UpstreamBody: leg2Body,
+                leg3UpstreamResponseHeaders: upstreamRes.headers,
+                leg3UpstreamChunks: leg3Chunks,
+                leg4ClientResponseHeaders: response.headers,
+                leg4ClientChunks: leg4Chunks,
+              });
+            } catch {
+              // I10: recording error must never break passthrough
+            }
+          }
         });
+
+      if (activeMode === 'advise' && suggestedTier && effectiveTier) {
+        const advHeaders = new Headers(response.headers);
+        advHeaders.set('X-Mia-Mode', 'advise');
+        advHeaders.set('X-Mia-Tier', effectiveTier);
+        advHeaders.set('X-Mia-Suggested-Tier', suggestedTier);
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: advHeaders,
+        });
+      }
 
       return response;
     }
 
-    const leg3Chunks: Uint8Array[] = [];
-    const leg4Chunks: Uint8Array[] = [];
-
     const { response, observedPromise } = encodeTransparentResponse(
       upstreamRes,
       abortUpstream,
-      recordDir
-        ? {
-            onUpstreamChunk: (chunk) => leg3Chunks.push(chunk),
-            onClientChunk: (chunk) => leg4Chunks.push(chunk),
-          }
-        : undefined,
+      teeHooks,
     );
 
     void observedPromise
