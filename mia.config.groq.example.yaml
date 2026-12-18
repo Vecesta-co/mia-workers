@@ -1,0 +1,71 @@
+# yaml-language-server: $schema=./schema/mia.config.schema.json
+# Groq-backed MIA configuration example.
+# Set OPENAI_UPSTREAM_URL=https://api.groq.com/openai/v1 and GROQ_API_KEY in your environment
+# for OpenAI-compatible passthrough + Stage 1 Groq triage.
+config_version: 1
+mode: shadow
+
+triage:
+  providers:
+    - id: groq-gpt-oss-20b
+      model: openai/gpt-oss-20b
+      api_key_env: GROQ_API_KEY
+    - id: groq-qwen3-27b
+      model: qwen/qwen3.8-27b
+      api_key_env: GROQ_API_KEY
+  rotation: round_robin
+  timeout_ms: 1500
+  fallback_tier: medium
+
+slots:
+  coder:
+    small: llama-3.1-8b-instant
+    avg: qwen/qwen3.8-27b
+    big: llama-3.3-70b-versatile
+  thinker:
+    trace: qwen/qwen3.8-27b
+    light: qwen/qwen3.8-27b
+    standard: qwen/qwen3.8-27b
+    deep: qwen/qwen3.8-27b
+    max: qwen/qwen3.8-27b
+
+tiers:
+  smallest:
+    coder: small
+    thinker: trace
+    graphify: false
+    context_cap: 16384
+  small:
+    coder: small
+    thinker: light
+    graphify: false
+    context_cap: 32768
+  medium:
+    coder: avg
+    thinker: standard
+    graphify: true
+    context_cap: 65536
+  big:
+    coder: big
+    thinker: deep
+    graphify: true
+    context_cap: 131072
+  biggest:
+    coder: big
+    thinker: max
+    graphify: true
+    context_cap: 200000
+
+policy:
+  sticky_tier: true
+  escalate_on:
+    - tool_error
+    - context_overflow
+  deescalate_after_plan: true
+
+budgets:
+  per_turn_usd: 0.50
+  per_session_usd: 3.00
+  per_day_usd: 15.00
+
+default_model: llama-3.3-70b-versatile

@@ -61,3 +61,46 @@ models:
     cache_read_per_1m: 0.0375
     cache_write_per_1m: 0.1875
     thinking_per_1m: 3.50
+
+  # Groq models (official GroqCloud pricing)
+  llama-3.1-8b-instant:
+    input_per_1m: 0.05
+    output_per_1m: 0.08
+    cache_read_per_1m: 0.05
+    cache_write_per_1m: 0.05
+    thinking_per_1m: 0.08
+
+  llama-3.3-70b-versatile:
+    input_per_1m: 0.59
+    output_per_1m: 0.79
+    cache_read_per_1m: 0.59
+    cache_write_per_1m: 0.59
+    thinking_per_1m: 0.79
+
+  qwen/qwen3-32b:
+    input_per_1m: 0.29
+    output_per_1m: 0.59
+    cache_read_per_1m: 0.29
+    cache_write_per_1m: 0.29
+    thinking_per_1m: 0.59
+
+  qwen/qwen3.8-27b:
+    input_per_1m: 0.80
+    output_per_1m: 4.00
+    cache_read_per_1m: 0.80
+    cache_write_per_1m: 0.80
+    thinking_per_1m: 4.00
+
+  openai/gpt-oss-20b:
+    input_per_1m: 0.17
+    output_per_1m: 0.36
+    cache_read_per_1m: 0.09
+    cache_write_per_1m: 0.17
+    thinking_per_1m: 0.36
+
+  openai/gpt-oss-120b:
+    input_per_1m: 0.33
+    output_per_1m: 0.71
+    cache_read_per_1m: 0.17
+    cache_write_per_1m: 0.33
+    thinking_per_1m: 0.71

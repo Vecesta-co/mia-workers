@@ -492,37 +492,99 @@ describe('Stage 1 Free Triage: Keypool, Mandatory Redaction & Strict Dimension S
     expect(res.reason).toBe('malformed_json_fallback');
   });
 
-  it.skipIf(process.env.MIA_LIVE_TRIAGE !== '1' || !process.env.OPENROUTER_API_KEY)(
-    'P4.E: live free-triage round-trip returns 6 numeric scores, no tier, and <1500ms',
-    async () => {
-      const keypool = new FreeProviderKeypool([
-        {
+  const liveFreeProviders = [
+    process.env.GROQ_API_KEY?.trim()
+      ? {
+          id: 'live-groq',
+          provider: 'groq' as const,
+          model: 'openai/gpt-oss-20b',
+          apiKey: process.env.GROQ_API_KEY.trim(),
+        }
+      : null,
+    process.env.OPENROUTER_API_KEY?.trim()
+      ? {
           id: 'live-or',
-          provider: 'openrouter',
+          provider: 'openrouter' as const,
           model: 'meta-llama/llama-3.3-70b-instruct:free',
-          apiKey: process.env.OPENROUTER_API_KEY!,
-        },
-      ]);
-      const t0 = performance.now();
-      const res = await scoreTriage(
-        {
-          format: 'anthropic',
-          model: 'claude-sonnet-4-20250514',
-          messages: [{ role: 'user', content: 'Fix off-by-one bug in pagination helper' }],
-          tools: [],
-          stream: false,
-          thinking: { budget: 0 },
-          meta: {},
-        },
-        { keypool, fallbackTier: 'medium', timeoutMs: 1500 },
-      );
-      const elapsed = performance.now() - t0;
+          apiKey: process.env.OPENROUTER_API_KEY.trim(),
+        }
+      : null,
+    process.env.NVIDIA_API_KEY?.trim()
+      ? {
+          id: 'live-nim',
+          provider: 'nvidia' as const,
+          model: 'meta/llama-3.1-70b-instruct',
+          apiKey: process.env.NVIDIA_API_KEY.trim(),
+        }
+      : null,
+  ].filter((p): p is NonNullable<typeof p> => p !== null);
 
+  it.skipIf(process.env.MIA_LIVE_TRIAGE !== '1' || liveFreeProviders.length === 0)(
+    'P4.E / L1.E: live free-triage round-trip (provider-agnostic) returns 6 numeric scores, no tier, <1500ms, and zero leaked secrets/code',
+    async () => {
+      const active = liveFreeProviders[0];
+      const keypool = new FreeProviderKeypool([active]);
+      const fakePaidAnthropic = 'sk-ant-api03-live-i5-canary-never-leak-999';
+      const fakePaidOpenAi = 'sk-proj-live-i5-canary-never-leak-888';
+
+      let capturedOutboundUrl = '';
+      let capturedOutboundBody = '';
+      let capturedStatus = 0;
+      let capturedResponseText = '';
+      const capturingFetch: typeof fetch = async (input, init) => {
+        capturedOutboundUrl = String(input);
+        capturedOutboundBody = String(init?.body ?? '');
+        const r = await globalThis.fetch(input, init);
+        capturedStatus = r.status;
+        const cloned = r.clone();
+        capturedResponseText = await cloned.text();
+        return r;
+      };
+
+      const dirtyReq = makeDirtyRequest(fakePaidAnthropic, fakePaidOpenAi);
+      const t0 = performance.now();
+      const res = await scoreTriage(dirtyReq, {
+        keypool,
+        fallbackTier: 'medium',
+        timeoutMs: 1500,
+        paidSecretsForGuard: [fakePaidAnthropic, fakePaidOpenAi],
+        fetchFn: capturingFetch,
+      });
+      const elapsedMs = performance.now() - t0;
+
+      console.info(
+        `[L1 Live Triage] provider=${res.provider} model=${active.model} status=${capturedStatus} reason=${res.reason} latency=${elapsedMs.toFixed(1)}ms url=${capturedOutboundUrl}`,
+      );
+      if (res.usedFallback) {
+        console.info(`[L1 Live Triage Debug] response=${capturedResponseText.slice(0, 400)}`);
+      }
+
+      // L1.D assertions
       expect(res.usedFallback).toBe(false);
+      expect(res.provider).toBe(active.provider);
       expect(res.tier).toBeNull();
       expect(res.dimensions).not.toBeNull();
-      expect(res.dimensions!.elaboration.length).toBeGreaterThan(0);
-      expect(elapsed).toBeLessThan(1500);
+      const s = res.dimensions!.scores;
+      for (const dim of [s.scope, s.novelty, s.reasoning_depth, s.risk, s.ambiguity, s.context_dependency]) {
+        expect(typeof dim).toBe('number');
+        expect(dim).toBeGreaterThanOrEqual(0);
+        expect(dim).toBeLessThanOrEqual(5);
+      }
+      expect(res.dimensions!.elaboration.trim().length).toBeGreaterThan(0);
+      expect(elapsedMs).toBeLessThan(1500);
+
+      // L1.E I5 live outbound payload assertions
+      expect(capturedOutboundBody.length).toBeGreaterThan(0);
+      expect(capturedOutboundBody).not.toContain(fakePaidAnthropic);
+      expect(capturedOutboundBody).not.toContain(fakePaidOpenAi);
+      expect(capturedOutboundBody).not.toContain('secretSign');
+      expect(capturedOutboundBody).not.toContain('BEGIN RSA PRIVATE KEY');
+      expect(capturedOutboundBody).not.toContain('postgres://');
+      expect(capturedOutboundBody).not.toContain('mongodb+srv://');
+      expect(capturedOutboundBody).not.toContain('/Users/dev/repo/src/auth/jwt.ts');
+      expect(() =>
+        assertNoSecretsOrRawCode(capturedOutboundBody, [fakePaidAnthropic, fakePaidOpenAi]),
+      ).not.toThrow();
     },
   );
 

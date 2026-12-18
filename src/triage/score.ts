@@ -73,13 +73,16 @@ async function callFreeProviderOnce(params: {
   | { ok: true; dimensions: TriageDimensions }
   | { ok: false; kind: 'http' | 'malformed' | 'timeout' | 'guard'; status?: number }
 > {
-  const payload = {
+  const payload: Record<string, unknown> = {
     model: params.model,
     temperature: 0,
-    max_tokens: 256,
+    max_tokens: 1024,
     response_format: { type: 'json_object' },
     messages: params.messages,
   };
+  if (params.model.toLowerCase().includes('gpt-oss')) {
+    payload.reasoning_effort = 'low';
+  }
 
   const bodyText = JSON.stringify(payload);
   try {

@@ -57,6 +57,7 @@ export function supportsToolCalling(model: string): boolean {
     lower.includes('claude-haiku-4') ||
     lower.includes('gpt-4') ||
     lower.includes('gpt-5') ||
+    lower.includes('gpt-oss') ||
     lower.includes('gpt-3.5-turbo') ||
     lower === 'o1' ||
     /^o[34](?:$|-)/.test(lower) ||
@@ -89,8 +90,8 @@ export function supportsReasoningKnob(model: string): boolean {
     return true;
   }
 
-  // OpenAI reasoning models (o1, o3, o4, gpt-5) — gpt-4o / gpt-4o-mini do NOT expose a reasoning knob
-  if (/^o[134](?:$|-)/.test(lower) || lower.includes('gpt-5')) {
+  // OpenAI reasoning models (o1, o3, o4, gpt-5, gpt-oss) — gpt-4o / gpt-4o-mini do NOT expose a reasoning knob
+  if (/^o[134](?:$|-)/.test(lower) || lower.includes('gpt-5') || lower.includes('gpt-oss')) {
     return true;
   }
 
