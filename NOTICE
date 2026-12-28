@@ -1,0 +1,9 @@
+MIA — Copyright 2026 Vansh Dhawan. Licensed under MIT. See LICENSE.
+
+Third-party runtime dependencies:
+- hono (MIT) — HTTP routing
+- @hono/node-server (MIT) — Node.js HTTP server adapter
+- better-sqlite3 (MIT) — embedded SQLite ledger storage
+- zod (MIT) — runtime schema validation
+- js-yaml (MIT) — YAML configuration parsing
+- yargs (MIT) — CLI argument parsing (approved addition, see AGENTS.md)
