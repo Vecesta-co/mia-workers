@@ -1,7 +1,7 @@
 # MIA Implementation & Verification Status
 
 P0.5 repo gate: PASS — see `GATE_EVIDENCE.md`
-Release: `v1.0.0-measured` (closed; valid negative measurement on Groq) — see `CLOSE_EVIDENCE.md`
+Release: `v1.0.0-final` (closed; definitive context experiment verified on Groq) — see `FINAL_EVIDENCE.md`
 
 | Module | Path | Implemented | Verified | Gate Passed | Notes |
 |---|---|---|---|---|---|
@@ -17,4 +17,4 @@ Release: `v1.0.0-measured` (closed; valid negative measurement on Groq) — see 
 | Watchdog & Budgets | `src/watchdog/`, `src/core/budgets.ts` | Yes | Yes | P7 | I8 monotonicity, de-escalation, SQLite hard budgets (I6), 1,000-turn chaos (`0` oscillation). OpenAI `tool_calls` degrade safely. |
 | OpenAI & `_template` | `src/adapters/openai/`, `src/adapters/_template/`, `src/upstream/openai.ts` | Yes | Yes (scripted) | P8 / Final | Live 6-turn scripted OpenAI task via MIA -> Groq passed (4-leg byte fidelity, `triage_calls=1`, I9 `6/6`). Aider/OpenCode UI runs remain untested. |
 | Context Providers | `src/context/` | Yes | Partial | P9 (local) | Builtin is regex/BM25-like (not `tree-sitter`/`ripgrep`); cap recount, injection defense, 500-file `p95 < 200ms`, and Graphify fallback verified. Real Graphify module unconnected. |
-| Benchmark & Release | `src/cli/bench.ts`, `src/cli/init.ts`, `bench/`, `.github/workflows/ci.yml` | Yes | Yes | Closed (Valid Negative) | Equal-pass (`5/6` strict both arms, `0` 413, `0` truncations, `0` fallback patches, `n=6`, `1` repo, Groq `120b`): `baseline` `$0.03098` / `35.1s` vs `mia` `$0.03604` / `42.5s` (`+$0.00506`, `+16.3%` cost, `+7.4s`, `5` escalations = `$0.02582`). See `CLOSE_EVIDENCE.md`. |
+| Benchmark & Release | `src/cli/bench.ts`, `src/cli/init.ts`, `bench/`, `.github/workflows/ci.yml` | Yes | Yes | Closed (`v1.0.0-final`) | Part 1 context-all-tiers (`n=6`, `1` repo, Groq `120b`, equal `strict_pass=5/6`): `$0.01379` / `18.2s` / `2` esc vs baseline `$0.03098` / `35.1s` (`-55.5%` cost, `-48.2%` upstream latency) vs prior `big`-only `$0.03604` / `42.5s` / `5` esc. See `FINAL_EVIDENCE.md`. |

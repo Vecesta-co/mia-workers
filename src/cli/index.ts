@@ -323,6 +323,11 @@ export async function runCli(
           .option('limit', {
             type: 'number',
             description: 'Limit number of tasks executed',
+          })
+          .option('context-all-tiers', {
+            type: 'boolean',
+            default: false,
+            description: 'Attach repo context on all tiers at execution time (Part 1 experiment)',
           }),
       async (args) => {
         if (argv.includes('--help') || argv.includes('-h')) {
@@ -337,6 +342,7 @@ export async function runCli(
           {
             mode: resolvedMode,
             live: isLive,
+            contextAllTiers: Boolean(args.contextAllTiers),
             db: String(args.db),
             config: args.config ? String(args.config) : undefined,
             repo: args.repo ? String(args.repo) : undefined,

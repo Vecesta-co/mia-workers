@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.0-final] — 2026-12-28
+
+### Definitive Context Experiment & Honest Close
+- Added `--context-all-tiers` flag to `mia bench` (attaching repo context inside the execution callback so Stage 1 triage remains redacted per Invariant I5).
+- Completed Track A1/A2 valid equal-pass comparison (`5/6` strict both arms, `0` 413s, `0` truncations, `0` fallback patches) and Part 1 context-on-all-tiers experiment on Groq `openai/gpt-oss-120b`.
+- Completed `n=88/94` checkpointed live calibration on Groq `openai/gpt-oss-20b` (`calibration/results.jsonl`, `50/50` model-judged items, `88/88` I5 clean); Part 2 timeout re-run skipped due to `0/100 RPD` on `20b`.
+- Added [PORTFOLIO.md](PORTFOLIO.md) draft and rewrote [README.md](README.md) with measured truth and "What I learned" section.
+
 ## [1.0.0] — 2026-12-28
 
 ### Final Phase — Live Verification on Groq

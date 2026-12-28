@@ -8,6 +8,7 @@ import {
 export interface BenchCliOptions {
   mode: BenchMode;
   live?: boolean;
+  contextAllTiers?: boolean;
   db?: string;
   config?: string;
   repo?: string;
@@ -69,6 +70,7 @@ export async function runBenchCli(
     const result: BenchRunnerOutput = await runBenchmark({
       mode: options.mode,
       live: options.live,
+      contextAllTiers: options.contextAllTiers,
       dbPath: options.db ?? './data/mia-measurement.db',
       configPath: options.config,
       repoFilter: options.repo,

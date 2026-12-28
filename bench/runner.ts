@@ -107,6 +107,7 @@ class AdaptiveTpmPacer {
 export interface BenchRunnerOptions {
   mode: BenchMode;
   live?: boolean;
+  contextAllTiers?: boolean;
   maxTokens?: number;
   dbPath?: string;
   configPath?: string;
@@ -890,19 +891,41 @@ async function runSingleMode(
             async (execReq) => {
               const eff = effortForTier((execReq.meta?.tier as Tier | undefined) ?? 'medium');
               attempt1Effort = eff;
+              let execSystem = execReq.system;
+              // Part 1 experiment: attach repo context on ALL tiers ONLY at execution time (never to Stage 1 triage, preserving I5)
+              if (options.contextAllTiers && contextProvider && driver === 'live') {
+                const alreadyHasCtx =
+                  typeof execSystem === 'string' &&
+                  execSystem.includes('<<<MIA_CONTEXT_START>>>');
+                if (!alreadyHasCtx) {
+                  try {
+                    const wrapped = await buildContextForTier(
+                      'biggest',
+                      contextProvider,
+                      task.elaboration,
+                      Math.min(config.tiers.biggest.context_cap, LIVE_BENCH_CONTEXT_CAP),
+                    );
+                    if (wrapped?.wrappedText) {
+                      execSystem = `${typeof execSystem === 'string' ? execSystem : `Repo: ${task.repo}`}\n\n${wrapped.wrappedText}`;
+                    }
+                  } catch {
+                    // Fail-open on context lookup (I1/I10)
+                  }
+                }
+              }
               if (driver === 'live') {
                 attempt1WaitMs += await pacer.waitForBudget(2500);
                 const liveRes = shouldUseOpenAiLive(execReq.model)
                   ? await callLiveOpenAiCompatible({
                       model: execReq.model,
-                      system: execReq.system,
+                      system: execSystem,
                       prompt: `${task.prompt}\n\n${FORMAT_INSTRUCTION}`,
                       maxTokens,
                       reasoningEffort: eff,
                     })
                   : await callLiveAnthropic({
                       model: execReq.model,
-                      system: execReq.system,
+                      system: execSystem,
                       prompt: `${task.prompt}\n\n${FORMAT_INSTRUCTION}`,
                       maxTokens,
                       thinkingConfig: execReq.thinking_config,

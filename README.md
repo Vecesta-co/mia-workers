@@ -2,18 +2,27 @@
 
 MIA is a local routing proxy (`127.0.0.1:8787`) that sits between AI coding CLIs and LLM providers to score incoming tasks with free triage models and route execution to size-matched paid models.
 
-## Status
+## Measured Result
 
-MIA `v1.0.0` is **closed and measured** on **Groq** (`openai/gpt-oss-120b` and `openai/gpt-oss-20b`). Default mode is **`shadow`** (routing unchanged, zero risk); **`enforce`** is experimental.
+`SOURCE: live | provider: Groq | model: gpt-oss-120b | context: baseline=full, mia=all-tiers | max_tokens: 16384 | triage: openai/gpt-oss-120b (conservative) | 6 tasks | 1 repos | lever: reasoning_effort + context (single-model)`
 
-`SOURCE: live | provider: Groq | model: gpt-oss-120b | context: baseline=full, mia=tier | max_tokens: 16384 | triage: openai/gpt-oss-120b (conservative) | 6 tasks | 1 repos | lever: reasoning_effort + context (single-model)`
+Measured on Groq `openai/gpt-oss-120b`, `n=6`, `1` repo. **Withholding repo context on lower tiers caused a 15× escalation penalty (`+16.3%` more expensive, `+21.0%` slower); attaching context on ALL tiers flipped the result to `55.5%` lower `cost_to_completion` (`$0.01379` vs `$0.03098`) and `48.2%` lower upstream latency (`18.2s` vs `35.1s`, `190.8s` vs `216.5s` wall clock) at equal `strict_pass=5/6 (83.3%)`.** Routing cut initial execution cost `70.4%` (`$0.00917` vs `$0.03098`) even in the prior run, and `82.3%` (`$0.00548` vs `$0.03098`) with context on all tiers. Triage calibration: `60.0%` model-judged exact (`n=50`), `21.6%` fallback (`calibration timeout fix identified, not re-run (quota)`). **Enforce mode is experimental; `shadow` is the default — an evidence-based decision, not a guess.**
 
-- **Measured headline (`n=6`, `1` repo, Groq `openai/gpt-oss-120b`, single-model `reasoning_effort` + context lever, equal `strict_pass=5/6`):** **No savings.** At equal strict pass rate (`5/6 = 83.3%` on both arms), MIA's `cost_to_completion` was **`$0.03604` vs baseline `$0.03098` (`+$0.00506`, `+16.3%` more expensive)** and **`42.5s` vs `35.1s` (`+7.4s`, `+21.0%` slower excluding throttle; `345.9s` vs `216.5s` wall clock)**. Initial execution was cheaper (`$0.00917` vs `$0.03098`), and triage on `120b` was `$0.00105` (`2.9%` share, inflating cost conservatively vs `20b`), but **5 escalations (`$0.02582`, `71.6%` of MIA cost)** outweighed the initial savings.
-- **Live calibration (`n=88/94` checkpointed, Groq `openai/gpt-oss-20b`):** Model-judged exact agreement **`60.0%` (`n=50`, below the `80%` gate)**, overall within-one `90.9%`, `0` `big`/`biggest`→`smallest`, `88/88` I5 outbound clean, fallback rate `21.6%` (above `5%`), `p50=510ms` / `p95=9887ms`.
-- **Works today (live-verified on Groq):** Byte-faithful OpenAI-compatible passthrough (`/v1/chat/completions`, `/v1/models`, 6 turns, 4-leg binary-safe, `triage_calls=1`, I9 `6/6`, exact token reconciliation `951/951` in and `104/104` out), Stage 1 redaction & I5 live outbound guard, SQLite cost ledger, and `mia report`.
-- **Verified locally (fixtures/mocks):** Anthropic passthrough, session identity (10k LRU), pure policy engine (22 golden cases + I7 zero-I/O gate), watchdog escalation & 1,000-turn chaos suite, hard budgets (I6), context cap & prompt-injection defense, `GraphifyContextProvider` fallback contract, `mia init`, and `mia doctor`.
+| arm | strict_pass | cost_to_completion | triage | exec | esc | escalations | latency_excl_throttle | wall_clock | fallback_patches |
+|---|---|---|---|---|---|---|---|---|---|
+| `baseline` (`high` + full context) | 5/6 (83.3%) | `$0.03098` | `$0.00000` | `$0.03098` | `$0.00000` | 0 | `35.1s` | `216.5s` | 0 |
+| `mia` prior (context `big`/`biggest` only) | 5/6 (83.3%) | `$0.03604` | `$0.00105` | `$0.00917` | `$0.02582` | 5 | `42.5s` | `345.9s` | 0 |
+| **`mia` Part 1 (context ALL tiers)** | **5/6 (83.3%)** | **`$0.01379`** | `$0.00161` | `$0.00548` | `$0.00670` | **2** | **`18.2s`** | **`190.8s`** | 0 |
 
-See [CLOSE_EVIDENCE.md](CLOSE_EVIDENCE.md) for all raw outputs and per-task breakdowns.
+Note on conservative bias: Triage ran on `openai/gpt-oss-120b` (preserving `20b` quota for calibration) at a `~1:1` bench ratio rather than `~1:40` real-agent amortization (evidenced by `triage_calls=1` over 6 live turns). All 5 passing tasks in Part 1 succeeded on Attempt 1 with `0` escalations; `auth-05` failed identically in all 3 arms (`[]` vs `['read']`).
+
+## What I Learned
+
+- **The 15× context trade-off:** Withholding ~1,024 tokens of repo context (`$0.00034`) on lower tiers saved pennies upfront and triggered retries costing `~$0.00516` each. Giving the model the right files immediately on every tier cut escalations from `5` → `2` and total cost from `$0.03604` → `$0.01379`.
+- **Why measurement rigor matters:** Early benchmark runs hid real failures behind fallback patches, `max_tokens` reasoning exhaustion, skipped cost accounting on throws, and unequal context. Fixing the instruments first was the only reason the real discovery surfaced.
+- **What surprised me:** Triage overhead was negligible (`$0.00161`, `11.7%` at `1:1` on `120b`). The real swing factor was never the triage model's bill—it was whether the first execution attempt had enough context to avoid escalating.
+
+See [FINAL_EVIDENCE.md](FINAL_EVIDENCE.md) for all raw outputs and [PORTFOLIO.md](PORTFOLIO.md) for the narrative draft.
 
 ## Quickstart
 
@@ -100,14 +109,7 @@ default_model: openai/gpt-oss-120b
 - `mia init` — Generate `mia.config.yaml`, `.claude/settings.json`, `.aider.conf.yml`, and `opencode.json`.
 - `mia report` — Print a Markdown cost and latency summary from the SQLite ledger.
 - `mia calibrate` — Run Stage 1 triage calibration against a human-reviewed dataset (`--input`, `--output`, `--model`, `--split`, `--delay-ms`, `--live`, `--resume`).
-- `mia bench` — Run the 30-task, 3-repo benchmark suite:
-  - `--mode` — `baseline | mia | compare | live | fixture` (default: `mia`)
-  - `--live` — Use live upstream provider APIs instead of fixture replay (default: `false`)
-  - `--config` — Path to MIA YAML configuration file (default: `mia.config.yaml`)
-  - `--db` — Path to SQLite measurement ledger database (default: `./data/mia-measurement.db`)
-  - `--repo` — Filter tasks to a single repo (`auth-api | billing-ledger | cli-parser`)
-  - `--limit` — Limit number of tasks executed
-  - `-h, --help` — Show help
+- `mia bench` — Run the 30-task, 3-repo benchmark suite (`--mode`, `--live`, `--context-all-tiers`, `--config`, `--db`, `--repo`, `--limit`, `-h, --help`).
 
 ## Modes
 
@@ -117,13 +119,13 @@ default_model: openai/gpt-oss-120b
 
 ## Limitations
 
+- **Small single-model live sample:** `n=6`, `1` repo (`auth-api`), Groq `openai/gpt-oss-120b` only (`reasoning_effort` + context, not a multi-family frontier-vs-mini ladder).
 - **Anthropic path is fixture-verified only:** No live Anthropic traffic has been recorded or replayed yet.
 - **Graphify plugin contract verified against fixtures:** The real Graphify module is unconnected live.
 - **Builtin context provider is regex/BM25-like:** It is not native `tree-sitter` or `ripgrep`.
 - **Watchdog signal coverage varies by client:** Same-file-edit detection targets Anthropic/Claude Code tool-use shapes; OpenAI `tool_calls` degrade safely without false escalation.
 - **Cross-protocol translation is out of scope:** Same-protocol passthrough only (Anthropic-to-Anthropic and OpenAI-to-OpenAI).
-- **Single-model Groq lever & sample sizes:** Live comparison used `openai/gpt-oss-120b` only (`n=6`, `1` repo); calibration completed `n=88/94` (`n=50` model-judged) on `openai/gpt-oss-20b`.
-- **Triage amortization ratio:** Bench `triage:execution` ratio is `~1:1` vs `~1:40` in real agent loops (evidenced by `triage_calls=1` over 6 live turns).
+- **Calibration timeout fix not re-run:** `openai/gpt-oss-20b` hit `0/100 RPD` (`n=88/94` checkpointed).
 - **No browser UI:** CLI and YAML config only.
 
 ## Security
