@@ -82,6 +82,18 @@ export async function runBenchCli(
     if (result.mia) {
       io.stdout(formatSingleRunLine(result.mia));
     }
+    if (result.baseline && !result.mia) {
+      io.stdout('');
+      io.stdout('### Per-Task Baseline Validation (excl. throttle wait)');
+      for (const bt of result.baseline.tasks) {
+        const attempts = (result.baseline.attemptsByTask[bt.task_id] ?? [])
+          .map((a) => `${a.tier}:${a.effort}(${a.tokIn}/${a.tokOut},reason=${a.reasoningTokens},finish=${a.finishReason},${a.latencyMs}ms,wait=${a.throttleWaitMs}ms,fmt=${a.formatOk ? 'OK' : 'FAIL'},ver=${a.verifyOk ? 'OK' : 'FAIL'},${a.strictPassed ? 'STRICT_OK' : 'FAIL'})`)
+          .join(' -> ');
+        io.stdout(
+          `${bt.task_id} | base=${bt.duration_ms}ms ${bt.tok_in}/${bt.tok_out} $${bt.cost_usd.toFixed(5)} [${attempts}]`,
+        );
+      }
+    }
     if (result.baseline && result.mia) {
       io.stdout('');
       io.stdout('| mode | strict_pass | patched_pass (diag) | cost_to_completion | triage_cost | exec_cost | esc_cost | latency_excl_throttle | wall_clock | escalations | fallback_patches |');

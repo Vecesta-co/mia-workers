@@ -19,23 +19,21 @@ MIA `v1.0.0` (Phase L3) is live-verified on **Groq** (`openai/gpt-oss-20b` and `
   - Live Anthropic / Claude Code traffic and live Aider / OpenCode UI runs.
   - Live Graphify plugin execution.
 
-## Measured Live Benchmark (Groq Only — L4 Strict & Paced)
+## Measured Live Benchmark (Groq Only — Step 2 Baseline Validation)
 
-`SOURCE: live | provider: Groq | model: gpt-oss-120b | max_tokens: 8192 | triage: openai/gpt-oss-120b | 4 tasks | 1 repos | lever: reasoning_effort + context (single-model)`
+`SOURCE: live | provider: Groq | model: gpt-oss-120b | max_tokens: 16384 | 6 tasks | 1 repos | lever: reasoning_effort + context (single-model)`
 
-| mode | strict_pass | patched_pass (diag) | cost_to_completion | triage_cost | exec_cost | esc_cost | latency_excl_throttle | wall_clock | escalations | fallback_patches |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `baseline` | 0/4 (0.0%) | 2/4 (50.0%) | `$0.00527` | `$0.00000` | `$0.00527` | `$0.00000` | `12.0s` | `145.0s` | 0 | 2 |
-| `mia` | 1/4 (25.0%) | 4/4 (100.0%) | `$0.00487` | `$0.00105` | `$0.00293` | `$0.00089` | `11.6s` | `126.5s` | 2 | 3 |
+| mode | format_ok | verify_ok | strict_pass | patched_pass (diag) | cost_to_completion | latency_excl_throttle | wall_clock |
+|---|---|---|---|---|---|---|---|
+| `baseline` (`reasoning_effort: high`) | 4/6 (66.7%) | 4/6 (66.7%) | 2/6 (33.3%) | 4/6 (66.7%) | `$0.01804` | `21.1s` | `195.4s` |
 
-**No savings headline is claimed:** strict pass rates differ (`1/4` vs `0/4`), and quota capped this run at 4 tasks (`16 RPD` remaining on `openai/gpt-oss-120b`).
-- **Diagnostic (L4 Step A):** Confirmed **H1** (token exhaustion in L3 at `max_tokens: 1536`, not prompt format). At `max_tokens: 16384`, `gpt-oss-120b` emitted a clean `=== FILE: src/auth.ts ===` block (`completion_tokens=3999`, `reasoning_tokens=3439`).
-- **Strict vs patched:** Only unpatched, format-valid, verified outputs count toward `strict_pass`. `auth-02` (`big` tier with repo context) was the sole strict pass.
-- **Cost split & ratio note:** On this run `triage_overhead_share` was `21.6%` (`triage_model=openai/gpt-oss-120b`) because the bench `triage:execution` ratio is `~1:1`. Real agent usage is `~1:40` (evidenced by `triage_calls=1` over 6 live turns).
-- **Latency finding:** Per-task upstream latency excluding throttle wait was slightly faster for `mia` (`11.6s` vs `12.0s`); under Groq free-tier TPM pacing (`6,000 TPM`), both arms spent ~2 minutes waiting on the rate limit (`126.5s` vs `145.0s`).
-- **Known L4 harness caveat:** Two failed baseline tasks (`auth-02`, `auth-03`) recorded `$0.00000` because `verify()` threw before cost accounting ran, so baseline's actual cost was higher than `$0.00527`.
+**No savings headline is claimed.** Baseline validation failed the `>= 80%` strict gate (`2/6 = 33.3%`), so the comparison bench was halted per protocol.
+- **Truncation ruled out:** `0/6` hit `finish_reason='length'` (all returned `finish=stop`, `1,254–4,157` completion tokens).
+- **Root causes identified:** Two formatting failures (`auth-04`, `auth-06`: `fmt=FAIL, ver=OK`) and two missing-context failures (`auth-02`, `auth-03`: `fmt=OK, ver=FAIL`, baseline lacked repo file contents).
+- **Cost-on-throw fix proven live:** `auth-02` (`$0.00398`) and `auth-03` (`$0.00565`) recorded full non-zero cost despite failing `verify()`.
+- **Triage ratio note:** Bench `triage:execution` ratio is `~1:1`; real agent usage is `~1:40` (evidenced by `triage_calls=1` over 6 live turns).
 
-See [L4_EVIDENCE.md](L4_EVIDENCE.md) for full raw output and per-task breakdowns.
+See [FINAL_EVIDENCE.md](FINAL_EVIDENCE.md) for the full per-task output.
 
 ## Quickstart
 
