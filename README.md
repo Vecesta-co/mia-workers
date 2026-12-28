@@ -222,6 +222,10 @@ flowchart TD
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Development setup, adapter guide, and PR workflow.
 - [PORTFOLIO.md](PORTFOLIO.md) — First-person investigation draft.
 
+#Presentation
+
+✅ Present it as "I investigated whether AI routing can save money. I built rigorous measurement tools to test it honestly. I found a surprising answer, diagnosed exactly why with quantified evidence, and published the negative result."
+
 ## Contributing
 
 Contributions are welcome—no CLA required (MIT inbound = outbound). See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [SECURITY.md](SECURITY.md), and [SUPPORT.md](SUPPORT.md).
