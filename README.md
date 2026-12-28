@@ -169,11 +169,11 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete set of diagram
 
 ```mermaid
 sequenceDiagram
-    participant CLI as "Coding CLI"
-    participant MIA as "Mia Workers Proxy"
-    participant Triage as "Free Triage (Stage 1)"
-    participant Policy as "Policy Engine (Pure)"
-    participant Exec as "Paid Execution (Stage 2)"
+    participant CLI as Coding CLI
+    participant MIA as Mia Workers Proxy
+    participant Triage as Free Triage (Stage 1)
+    participant Policy as Policy Engine (Pure)
+    participant Exec as Paid Execution (Stage 2)
 
     CLI->>MIA: POST /v1/messages or /v1/chat/completions
 
@@ -192,7 +192,7 @@ sequenceDiagram
     end
 
     Exec-->>MIA: Raw SSE/JSON bytes
-    MIA-->>CLI: Tee copy for ledger; forward ORIGINAL bytes (I2)
+    MIA-->>CLI: Tee copy for ledger#59; forward ORIGINAL bytes (I2)
 ```
 
 ### Session Identity (D3)
