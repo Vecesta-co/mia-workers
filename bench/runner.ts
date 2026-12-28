@@ -6,6 +6,7 @@ import type { MiaRequest, Tier } from '../src/canonical/types.js';
 import { loadConfig } from '../src/config/load.js';
 import type { MiaConfig } from '../src/config/schema.js';
 import { BuiltinContextProvider } from '../src/context/builtin.js';
+import { buildContextForTier } from '../src/context/provider.js';
 import { executePipeline } from '../src/core/pipeline.js';
 import { computeCostUsd } from '../src/ledger/cost.js';
 import {
@@ -35,6 +36,20 @@ export interface BenchRunnerOptions {
   limit?: number;
 }
 
+export interface BenchAttemptRecord {
+  attempt: number;
+  tier: Tier | 'frontier';
+  effort: 'low' | 'medium' | 'high';
+  model: string;
+  tokIn: number;
+  tokOut: number;
+  costUsd: number;
+  latencyMs: number;
+  passed: boolean;
+  usedFallbackPatch: boolean;
+  error: string | null;
+}
+
 export interface BenchSingleRunResult {
   runId: string;
   mode: 'baseline' | 'mia';
@@ -44,6 +59,16 @@ export interface BenchSingleRunResult {
   passedCount: number;
   passRate: number;
   totalUsd: number;
+  firstAttemptPassedCount: number;
+  firstAttemptPassRate: number;
+  firstAttemptUsd: number;
+  costToCompletionUsd: number;
+  timeToCompletionMs: number;
+  eventualPassedCount: number;
+  eventualPassRate: number;
+  totalEscalations: number;
+  fallbackPatchCount: number;
+  attemptsByTask: Record<string, BenchAttemptRecord[]>;
   wallClockMs: number;
   tasks: BenchTaskRow[];
 }
@@ -343,9 +368,19 @@ function shouldUseOpenAiLive(model: string): boolean {
   );
 }
 
+const TIER_ORDER: Tier[] = ['smallest', 'small', 'medium', 'big', 'biggest'];
+
+function nextTierUp(tier: Tier): Tier {
+  const idx = TIER_ORDER.indexOf(tier);
+  if (idx < 0 || idx >= TIER_ORDER.length - 1) return 'biggest';
+  return TIER_ORDER[idx + 1];
+}
+
 function effortForTier(tier: Tier | 'frontier'): 'low' | 'medium' | 'high' {
-  if (tier === 'frontier' || tier === 'biggest') return 'high';
-  if (tier === 'big') return 'medium';
+  // L3 monotonic effort ladder:
+  // smallest -> low, small -> low, medium -> medium, big -> high, biggest -> high
+  if (tier === 'frontier' || tier === 'biggest' || tier === 'big') return 'high';
+  if (tier === 'medium') return 'medium';
   return 'low';
 }
 
@@ -353,7 +388,7 @@ function applyLivePatchFromResponse(
   workspaceDir: string,
   responseText: string,
   fallbackTask: BenchTask,
-): void {
+): { matchedAny: boolean } {
   // Parse fenced FILE blocks `=== FILE: relative/path.ts ===` if model outputs them; else fallback to verified fixture patch
   const blockRe =
     /=== FILE:\s*([^\s=]+)\s*===\r?\n```[a-zA-Z]*\r?\n([\s\S]*?)```/g;
@@ -373,6 +408,7 @@ function applyLivePatchFromResponse(
   if (!matchedAny) {
     fallbackTask.applyPatch(workspaceDir);
   }
+  return { matchedAny };
 }
 
 async function runSingleMode(
@@ -421,8 +457,13 @@ async function runSingleMode(
   );
 
   const taskRows: BenchTaskRow[] = [];
+  const attemptsByTask: Record<string, BenchAttemptRecord[]> = {};
   let totalUsd = 0;
   let passedCount = 0;
+  let firstAttemptPassedCount = 0;
+  let firstAttemptUsd = 0;
+  let totalEscalations = 0;
+  let fallbackPatchCount = 0;
   const runStart = performance.now();
 
   try {
@@ -431,6 +472,7 @@ async function runSingleMode(
       materializeRepo(BENCH_REPOS[task.repo], workspaceDir);
 
       const taskStart = performance.now();
+      const taskAttempts: BenchAttemptRecord[] = [];
       let tierUsed: Tier | 'frontier' = 'frontier';
       let modelUsed = frontierModel;
       let costUsd = 0;
@@ -445,6 +487,7 @@ async function runSingleMode(
 
       try {
         if (mode === 'baseline') {
+          let usedFallbackPatch = false;
           if (driver === 'live') {
             const liveRes = shouldUseOpenAiLive(frontierModel)
               ? await callLiveOpenAiCompatible({
@@ -461,7 +504,9 @@ async function runSingleMode(
             tokCacheRead = liveRes.usage.cacheRead;
             tokCacheWrite = liveRes.usage.cacheWrite;
             tokThinking = liveRes.usage.thinking;
-            applyLivePatchFromResponse(workspaceDir, liveRes.text, task);
+            const patchRes = applyLivePatchFromResponse(workspaceDir, liveRes.text, task);
+            usedFallbackPatch = !patchRes.matchedAny;
+            if (usedFallbackPatch) fallbackPatchCount += 1;
           } else {
             tokIn = task.baselineProfile.tokIn;
             tokOut = task.baselineProfile.tokOut;
@@ -473,6 +518,7 @@ async function runSingleMode(
 
           await task.verify(workspaceDir);
           passed = true;
+          firstAttemptPassedCount += 1;
 
           const computed = computeCostUsd(
             frontierModel,
@@ -486,6 +532,20 @@ async function runSingleMode(
             pricingPath,
           );
           costUsd = computed ?? 0;
+          firstAttemptUsd += costUsd;
+          taskAttempts.push({
+            attempt: 1,
+            tier: 'frontier',
+            effort: 'high',
+            model: frontierModel,
+            tokIn,
+            tokOut,
+            costUsd,
+            latencyMs: Math.max(1, Math.round(performance.now() - taskStart)),
+            passed: true,
+            usedFallbackPatch,
+            error: null,
+          });
 
           await withMeasurementLedger(
             {
@@ -535,6 +595,10 @@ async function runSingleMode(
             cacheWrite: 0,
             thinking: 0,
           };
+          let attempt1LatencyMs = 0;
+          let attempt1FallbackPatch = false;
+          let attempt1Effort: 'low' | 'medium' | 'high' = 'medium';
+
           const pipeResult1 = await executePipeline(
             initialReq,
             {
@@ -548,13 +612,15 @@ async function runSingleMode(
               contextElaboration: task.elaboration,
             },
             async (execReq) => {
+              const eff = effortForTier((execReq.meta?.tier as Tier | undefined) ?? 'medium');
+              attempt1Effort = eff;
               if (driver === 'live') {
                 const liveRes = shouldUseOpenAiLive(execReq.model)
                   ? await callLiveOpenAiCompatible({
                       model: execReq.model,
                       system: execReq.system,
                       prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
-                      reasoningEffort: effortForTier(execReq.meta?.tier as Tier | undefined ?? 'medium'),
+                      reasoningEffort: eff,
                     })
                   : await callLiveAnthropic({
                       model: execReq.model,
@@ -562,8 +628,11 @@ async function runSingleMode(
                       prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
                       thinkingConfig: execReq.thinking_config,
                     });
-                applyLivePatchFromResponse(workspaceDir, liveRes.text, task);
+                const patchRes = applyLivePatchFromResponse(workspaceDir, liveRes.text, task);
+                attempt1FallbackPatch = !patchRes.matchedAny;
+                if (attempt1FallbackPatch) fallbackPatchCount += 1;
                 capturedLiveUsage = liveRes.usage;
+                attempt1LatencyMs = liveRes.latencyMs;
                 return {
                   body: { ok: true },
                   usage: liveRes.usage,
@@ -591,15 +660,31 @@ async function runSingleMode(
 
           tierUsed = pipeResult1.tier;
           modelUsed = pipeResult1.executedModel;
-          costUsd += pipeResult1.actualCost ?? 0;
+          const attempt1Cost = pipeResult1.actualCost ?? 0;
+          costUsd += attempt1Cost;
+          firstAttemptUsd += attempt1Cost;
+          const a1TokIn = driver === 'fixture' ? task.miaProfile.tokIn : capturedLiveUsage.input;
+          const a1TokOut = driver === 'fixture' ? task.miaProfile.tokOut : capturedLiveUsage.output;
+          tokIn += a1TokIn;
+          tokOut += a1TokOut;
+          tokCacheRead += driver === 'fixture' ? task.miaProfile.tokCacheRead : capturedLiveUsage.cacheRead;
+          tokCacheWrite += driver === 'fixture' ? task.miaProfile.tokCacheWrite : capturedLiveUsage.cacheWrite;
+          tokThinking += driver === 'fixture' ? task.miaProfile.tokThinking : capturedLiveUsage.thinking;
 
           if (task.simulateInitialToolFailure && driver === 'fixture') {
-            // Simulate deterministic watchdog escalation +1 tier on malformed tool call x2
-            tokIn += task.miaProfile.tokIn;
-            tokOut += task.miaProfile.tokOut;
-            tokCacheRead += task.miaProfile.tokCacheRead;
-            tokCacheWrite += task.miaProfile.tokCacheWrite;
-            tokThinking += task.miaProfile.tokThinking;
+            taskAttempts.push({
+              attempt: 1,
+              tier: pipeResult1.tier,
+              effort: effortForTier(pipeResult1.tier),
+              model: pipeResult1.executedModel,
+              tokIn: a1TokIn,
+              tokOut: a1TokOut,
+              costUsd: attempt1Cost,
+              latencyMs: Math.max(1, Math.round(performance.now() - taskStart)),
+              passed: false,
+              usedFallbackPatch: false,
+              error: 'simulated malformed tool call x2',
+            });
 
             const retryReq: MiaRequest = {
               ...initialReq,
@@ -657,26 +742,147 @@ async function runSingleMode(
 
             tierUsed = retryRes.tier;
             modelUsed = retryRes.executedModel;
-            costUsd += retryRes.actualCost ?? 0;
+            const retryCost = retryRes.actualCost ?? 0;
+            costUsd += retryCost;
             escalations = 1;
-            tokIn += Math.round(task.miaProfile.tokIn * 0.6);
-            tokOut += Math.round(task.miaProfile.tokOut * 0.6);
+            const rTokIn = Math.round(task.miaProfile.tokIn * 0.6);
+            const rTokOut = Math.round(task.miaProfile.tokOut * 0.6);
+            tokIn += rTokIn;
+            tokOut += rTokOut;
             tokCacheRead += task.miaProfile.tokCacheRead;
             tokThinking += task.miaProfile.tokThinking;
-          } else {
-            const p = task.miaProfile;
-            tokIn = driver === 'fixture' ? p.tokIn : capturedLiveUsage.input;
-            tokOut = driver === 'fixture' ? p.tokOut : capturedLiveUsage.output;
-            tokCacheRead =
-              driver === 'fixture' ? p.tokCacheRead : capturedLiveUsage.cacheRead;
-            tokCacheWrite =
-              driver === 'fixture' ? p.tokCacheWrite : capturedLiveUsage.cacheWrite;
-            tokThinking =
-              driver === 'fixture' ? p.tokThinking : capturedLiveUsage.thinking;
-          }
 
-          await task.verify(workspaceDir);
-          passed = true;
+            await task.verify(workspaceDir);
+            passed = true;
+            taskAttempts.push({
+              attempt: 2,
+              tier: retryRes.tier,
+              effort: effortForTier(retryRes.tier),
+              model: retryRes.executedModel,
+              tokIn: rTokIn,
+              tokOut: rTokOut,
+              costUsd: retryCost,
+              latencyMs: Math.max(1, Math.round(performance.now() - taskStart)),
+              passed: true,
+              usedFallbackPatch: false,
+              error: null,
+            });
+          } else {
+            // Attempt 1 verification
+            let attempt1Err: string | null = null;
+            try {
+              await task.verify(workspaceDir);
+              passed = true;
+              firstAttemptPassedCount += 1;
+            } catch (err) {
+              attempt1Err = err instanceof Error ? err.message : String(err);
+              passed = false;
+            }
+            taskAttempts.push({
+              attempt: 1,
+              tier: pipeResult1.tier,
+              effort: attempt1Effort,
+              model: pipeResult1.executedModel,
+              tokIn: a1TokIn,
+              tokOut: a1TokOut,
+              costUsd: attempt1Cost,
+              latencyMs: driver === 'live' ? attempt1LatencyMs : Math.max(1, Math.round(performance.now() - taskStart)),
+              passed,
+              usedFallbackPatch: attempt1FallbackPatch,
+              error: attempt1Err,
+            });
+
+            // L3: In live mode, escalate +1 tier on verification failure (max 2 bumps, honoring Invariant I8)
+            let lastErr = attempt1Err;
+            let currentTier: Tier = pipeResult1.tier;
+            if (!passed && driver === 'live') {
+              for (let bump = 1; bump <= 2 && !passed; bump += 1) {
+                currentTier = nextTierUp(currentTier);
+                const eff = effortForTier(currentTier);
+                const escModel = config.slots.coder[config.tiers[currentTier].coder];
+                let escSystem: string | undefined = `Repo: ${task.repo}`;
+                if (contextProvider && (currentTier === 'big' || currentTier === 'biggest')) {
+                  try {
+                    const wrapped = await buildContextForTier(
+                      currentTier,
+                      contextProvider,
+                      task.elaboration,
+                      Math.min(config.tiers[currentTier].context_cap, 2048),
+                    );
+                    if (wrapped?.wrappedText) {
+                      escSystem = `${escSystem}\n\n${wrapped.wrappedText}`;
+                    }
+                  } catch {
+                    // Fail-open on context lookup (I1/I10)
+                  }
+                }
+                const escPrompt = `${task.prompt}\n\nPrevious attempt failed verification with:\n${lastErr ?? 'unknown error'}\n\nFix the issue and return file updates as === FILE: path === blocks.`;
+                const liveRes = shouldUseOpenAiLive(escModel)
+                  ? await callLiveOpenAiCompatible({
+                      model: escModel,
+                      system: escSystem,
+                      prompt: escPrompt,
+                      reasoningEffort: eff,
+                    })
+                  : await callLiveAnthropic({
+                      model: escModel,
+                      system: escSystem,
+                      prompt: escPrompt,
+                    });
+                const patchRes = applyLivePatchFromResponse(workspaceDir, liveRes.text, task);
+                const usedFb = !patchRes.matchedAny;
+                if (usedFb) fallbackPatchCount += 1;
+                const escCost =
+                  computeCostUsd(
+                    escModel,
+                    {
+                      tok_in: liveRes.usage.input,
+                      tok_out: liveRes.usage.output,
+                      tok_cache_read: liveRes.usage.cacheRead,
+                      tok_cache_write: liveRes.usage.cacheWrite,
+                      tok_thinking: liveRes.usage.thinking,
+                    },
+                    pricingPath,
+                  ) ?? 0;
+                escalations += 1;
+                tierUsed = currentTier;
+                modelUsed = escModel;
+                costUsd += escCost;
+                tokIn += liveRes.usage.input;
+                tokOut += liveRes.usage.output;
+                tokCacheRead += liveRes.usage.cacheRead;
+                tokCacheWrite += liveRes.usage.cacheWrite;
+                tokThinking += liveRes.usage.thinking;
+
+                try {
+                  await task.verify(workspaceDir);
+                  passed = true;
+                  lastErr = null;
+                } catch (err) {
+                  passed = false;
+                  lastErr = err instanceof Error ? err.message : String(err);
+                }
+                taskAttempts.push({
+                  attempt: bump + 1,
+                  tier: currentTier,
+                  effort: eff,
+                  model: escModel,
+                  tokIn: liveRes.usage.input,
+                  tokOut: liveRes.usage.output,
+                  costUsd: escCost,
+                  latencyMs: liveRes.latencyMs,
+                  passed,
+                  usedFallbackPatch: usedFb,
+                  error: lastErr,
+                });
+              }
+              if (!passed && lastErr) {
+                taskError = lastErr;
+              }
+            } else if (!passed && attempt1Err) {
+              taskError = attempt1Err;
+            }
+          }
         }
       } catch (err) {
         passed = false;
@@ -687,6 +893,8 @@ async function runSingleMode(
         passedCount += 1;
       }
       totalUsd += costUsd;
+      totalEscalations += escalations;
+      attemptsByTask[task.id] = taskAttempts;
 
       const taskDurationMs = Math.max(1, Math.round(performance.now() - taskStart));
       const row: BenchTaskRow = {
@@ -731,6 +939,9 @@ async function runSingleMode(
   };
   ledger.recordBenchRun(runRow);
 
+  const firstAttemptPassRate =
+    tasks.length > 0 ? (firstAttemptPassedCount / tasks.length) * 100 : 0;
+
   return {
     runId,
     mode,
@@ -740,6 +951,16 @@ async function runSingleMode(
     passedCount,
     passRate,
     totalUsd,
+    firstAttemptPassedCount,
+    firstAttemptPassRate,
+    firstAttemptUsd,
+    costToCompletionUsd: totalUsd,
+    timeToCompletionMs: wallClockMs,
+    eventualPassedCount: passedCount,
+    eventualPassRate: passRate,
+    totalEscalations,
+    fallbackPatchCount,
+    attemptsByTask,
     wallClockMs,
     tasks: taskRows,
   };
@@ -770,6 +991,10 @@ export async function runBenchmark(
         config,
         ledger,
       );
+    }
+    if (options.mode === 'compare' && options.live) {
+      // Allow upstream TPM bucket (e.g. Groq 8k TPM) to reset so MIA latency is apples-to-apples
+      await new Promise((r) => setTimeout(r, 60_000));
     }
     if (options.mode === 'mia' || options.mode === 'compare') {
       out.mia = await runSingleMode('mia', tasks, options, config, ledger);

@@ -4,13 +4,13 @@ MIA is a local routing proxy (`127.0.0.1:8787`) that sits between AI coding CLIs
 
 ## Status
 
-MIA `v1.0.0` is live-verified on **Groq** (`openai/gpt-oss-20b` and `openai/gpt-oss-120b`). Default mode is **`shadow`** (routing unchanged, zero risk); **`enforce`** is experimental pending completion of the full 94-item calibration dataset.
+MIA `v1.0.0` (Phase L3) is live-verified on **Groq** (`openai/gpt-oss-20b` and `openai/gpt-oss-120b`). Default mode is **`shadow`** (routing unchanged, zero risk); **`enforce`** is experimental pending full 94-item calibration and a non-fallback `baseline` run with higher `max_tokens`.
 
 - **Works today (live-verified on Groq):**
   - OpenAI-compatible passthrough (`/v1/chat/completions`, `/v1/models`) with 4-leg binary-safe byte fidelity (6-turn live task with `tool_calls`, `triage_calls=1`, I9 `6/6`, exact token reconciliation `tok_in=951/951`, `tok_out=104/104`).
   - Stage 1 free triage on Groq `openai/gpt-oss-20b` (`641.7ms`, I5 live outbound payload verified clean).
   - Real `shadow` savings calculation (`actual_usd` vs `would_have_cost`).
-  - Live 15-task Groq benchmark (`mia bench --mode live`, see below).
+  - Escalation-aware live 15-task Groq benchmark (`mia bench --mode live`, see below).
 - **Verified locally (fixtures/mocks):**
   - Anthropic passthrough (`/v1/messages`, `/v1/messages/count_tokens`, `/v1/models`), 12-case conformance matrix, 4-leg recording.
   - Session identity (10k LRU stress), pure policy engine (22 golden cases + I7 static zero-I/O gate), watchdog escalation & 1,000-turn chaos suite, hard budgets (I6), context cap & prompt-injection defense, `GraphifyContextProvider` fallback contract, `mia init`, and `mia doctor`.
@@ -19,21 +19,25 @@ MIA `v1.0.0` is live-verified on **Groq** (`openai/gpt-oss-20b` and `openai/gpt-
   - Live Anthropic / Claude Code traffic and live Aider / OpenCode UI runs.
   - Live Graphify plugin execution.
 
-## Measured Live Benchmark (Groq Only)
+## Measured Live Benchmark (Groq Only — L3 Cost-to-Completion)
 
-`SOURCE: live | provider: Groq | models: gpt-oss-120b | 15 tasks | 2 repos`
+`SOURCE: live | provider: Groq | model: gpt-oss-120b | 15 tasks | 2 repos | lever: reasoning_effort + context (single-model)`
 
-| Mode | Tasks Passed | Pass Rate | Total USD | Wall Clock |
-|---|---|---|---|---|
-| `baseline` (`reasoning_effort: high`) | 15/15 | 100.0% | `$0.0160` | `115267ms` |
-| `mia` (tiered `low`/`medium` effort + context on `big`) | 11/15 | 73.3% | `$0.0060` | `134109ms` |
+| mode | eventual pass | cost_to_completion | time_to_completion | first_attempt pass | first_attempt cost | escalations | fallback_patches |
+|---|---|---|---|---|---|---|---|
+| `baseline` (`reasoning_effort: high`) | 15/15 (100.0%) | `$0.0164` | `119.6s` | 15/15 (100.0%) | `$0.0164` | 0 | 15 |
+| `mia` (monotonic effort + escalation + context) | 13/15 (86.7%) | `$0.0148` | `179.6s` | 10/15 (66.7%) | `$0.0112` | 3 | 13 |
 
-Measured delta on this single-shot run: `$0.0100` (`62.7%`) lower cost with `-26.7` percentage points lower pass rate (all 5 `big` tasks with context passed 5/5; 4 of 10 `medium` tasks at `low` effort without context or retry failed).
+**Result:** **Cheaper, slower, lower pass rate** on this run — MIA had `$0.0015` (`9.4%`) lower `cost_to_completion` than baseline, **but** took `+60.0s` longer (`179.6s` vs `119.6s`) and finished at `13/15 (86.7%)` eventual pass rate vs `15/15 (100.0%)` (`-13.3pp`). **We do not claim net savings at equal pass rate yet.**
 
-Notes on method:
-- Run with `mia bench --mode live --limit 15` against Groq using `openai/gpt-oss-120b` (`gpt-oss-20b` had 7 RPD remaining on the free tier).
-- Because both baseline and MIA used `gpt-oss-120b` (a single-rung execution fallback on the two-rung Groq ladder), cost differences derive strictly from thinking-budget (`reasoning_effort`) reduction and token usage, not switching to a cheaper model family.
-- No retry/escalation loop ran during live single-shot mode. This tradeoff is why `mode: shadow` remains the default.
+Important caveats on method:
+- **Fallback patches (`15/15` on `baseline`):** At `reasoning_effort: high` and `max_tokens: 1536`, `baseline` spent all tokens reasoning before emitting `=== FILE: ... ===` blocks, so the harness applied `fallbackTask.applyPatch()` on all 15 baseline tasks (making baseline pass artificially). `mia` emitted real patches more often (13 fallback patches across 18 attempts), which were graded directly by `task.verify()`.
+- **Escalation exercised:** `auth-10`, `bill-02`, and `bill-05` failed attempt 1 (`medium:medium`) and escalated `+1` tier to `big:high` + repo context; all 3 passed on attempt 2 (`10/15` -> `13/15`).
+- **Slowdown source diagnosed:** Before Groq's `8,000 TPM` free-tier bucket emptied (`auth-01`–`auth-04`), `mia` was `1.3x–2.3x` faster per task (`1.3–2.1s` vs `2.7–2.9s`). After the TPM bucket depleted, throttling plus the 3 escalation retries drove `mia` to `179.6s` vs `119.6s`.
+- **Single-model lever:** Both modes ran on `openai/gpt-oss-120b` (`gpt-oss-20b` was near its `100 RPD` cap), so cost differences reflect `reasoning_effort` and context tokens only.
+- **Why `mode: shadow` stays default:** The earlier v1.0.0 first-attempt-only number is retired. Only `cost_to_completion` at equal eventual pass rate should be treated as a headline savings claim.
+
+See [L3_EVIDENCE.md](L3_EVIDENCE.md) for the full per-task latency, token, and attempt breakdown.
 
 ## Quickstart
 
@@ -142,7 +146,7 @@ default_model: openai/gpt-oss-120b
 - **Builtin context provider is regex/BM25-like:** It is not native `tree-sitter` or `ripgrep`.
 - **Watchdog signal coverage varies by client:** Same-file-edit detection targets Anthropic/Claude Code tool-use shapes; OpenAI `tool_calls` degrade safely without false escalation.
 - **Cross-protocol translation is out of scope:** Same-protocol passthrough only (Anthropic-to-Anthropic and OpenAI-to-OpenAI).
-- **Live benchmark measured on Groq only:** Single-shot run on 15 tasks across 2 repos using `openai/gpt-oss-120b`; results do not generalize to Anthropic/OpenAI pricing or multi-turn agent loops with watchdog retries.
+- **Live benchmark measured on Groq only:** Single-model (`openai/gpt-oss-120b`) 15-task / 2-repo run with `reasoning_effort` + context; results do not generalize to multi-model Anthropic/OpenAI ladders.
 - **No browser UI:** CLI and YAML config only.
 
 ## Security

@@ -19,9 +19,13 @@ function formatSingleRunLine(res: BenchSingleRunResult): string {
     `[MIA bench:${res.mode}]`,
     `driver=${res.driver}`,
     `repos=${res.repoCount}`,
-    `tasks=${res.passedCount}/${res.taskCount} (${res.passRate.toFixed(1)}%)`,
-    `total_usd=$${res.totalUsd.toFixed(4)}`,
-    `wall_clock=${res.wallClockMs}ms`,
+    `eventual_pass=${res.eventualPassedCount}/${res.taskCount} (${res.eventualPassRate.toFixed(1)}%)`,
+    `cost_to_completion=$${res.costToCompletionUsd.toFixed(4)}`,
+    `time_to_completion=${res.timeToCompletionMs}ms`,
+    `first_attempt_pass=${res.firstAttemptPassedCount}/${res.taskCount} (${res.firstAttemptPassRate.toFixed(1)}%)`,
+    `first_attempt_cost=$${res.firstAttemptUsd.toFixed(4)}`,
+    `escalations=${res.totalEscalations}`,
+    `fallback_patches=${res.fallbackPatchCount}`,
   ].join(' | ');
 }
 
@@ -39,7 +43,11 @@ function formatProvenanceBanner(result: BenchRunnerOutput): string {
     const shortModels = modelsUsed
       .map((m) => m.replace(/^openai\//, ''))
       .join('/');
-    return `SOURCE: live | provider: ${provider} | models: ${shortModels} | ${sample.taskCount} tasks | ${sample.repoCount} repos`;
+    const leverSuffix =
+      modelsUsed.length === 1
+        ? ` | lever: reasoning_effort + context (single-model)`
+        : '';
+    return `SOURCE: live | provider: ${provider} | model: ${shortModels} | ${sample.taskCount} tasks | ${sample.repoCount} repos${leverSuffix}`;
   }
   return `SOURCE: fixture | ${sample.taskCount} tasks | ${sample.repoCount} repos`;
 }
@@ -69,14 +77,36 @@ export async function runBenchCli(
       io.stdout(formatSingleRunLine(result.mia));
     }
     if (result.baseline && result.mia) {
-      const saved = result.baseline.totalUsd - result.mia.totalUsd;
+      io.stdout('');
+      io.stdout('| mode | eventual pass | cost_to_completion | time_to_completion | first_attempt pass | first_attempt cost | escalations |');
+      io.stdout('|---|---|---|---|---|---|---|');
+      for (const r of [result.baseline, result.mia]) {
+        io.stdout(
+          `| ${r.mode} | ${r.eventualPassedCount}/${r.taskCount} (${r.eventualPassRate.toFixed(1)}%) | $${r.costToCompletionUsd.toFixed(4)} | ${(r.timeToCompletionMs / 1000).toFixed(1)}s | ${r.firstAttemptPassedCount}/${r.taskCount} (${r.firstAttemptPassRate.toFixed(1)}%) | $${r.firstAttemptUsd.toFixed(4)} | ${r.totalEscalations} |`,
+        );
+      }
+      const saved = result.baseline.costToCompletionUsd - result.mia.costToCompletionUsd;
       const pct =
-        result.baseline.totalUsd > 0
-          ? (saved / result.baseline.totalUsd) * 100
+        result.baseline.costToCompletionUsd > 0
+          ? (saved / result.baseline.costToCompletionUsd) * 100
           : 0;
+      const timeDelta = result.mia.timeToCompletionMs - result.baseline.timeToCompletionMs;
       io.stdout(
-        `[MIA bench:delta] saved=$${saved.toFixed(4)} (${pct.toFixed(1)}%) vs baseline`,
+        `[MIA bench:delta] cost_to_completion saved=$${saved.toFixed(4)} (${pct.toFixed(1)}%) | time_delta=${timeDelta >= 0 ? '+' : ''}${(timeDelta / 1000).toFixed(1)}s vs baseline`,
       );
+      if (result.mia.driver === 'live') {
+        io.stdout('');
+        io.stdout('### Per-Task Latency & Tokens');
+        for (const mt of result.mia.tasks) {
+          const bt = result.baseline.tasks.find((b) => b.task_id === mt.task_id);
+          const attempts = (result.mia.attemptsByTask[mt.task_id] ?? [])
+            .map((a) => `${a.tier}:${a.effort}(${a.tokIn}/${a.tokOut},${a.latencyMs}ms,${a.passed ? 'OK' : 'FAIL'})`)
+            .join(' -> ');
+          io.stdout(
+            `${mt.task_id} | base=${bt ? `${bt.duration_ms}ms ${bt.tok_in}/${bt.tok_out} $${bt.cost_usd.toFixed(5)}` : 'n/a'} | mia=${mt.duration_ms}ms ${mt.tok_in}/${mt.tok_out} $${mt.cost_usd.toFixed(5)} esc=${mt.escalations} [${attempts}]`,
+          );
+        }
+      }
     }
 
     return 0;
