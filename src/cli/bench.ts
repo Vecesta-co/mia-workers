@@ -19,6 +19,8 @@ function formatSingleRunLine(res: BenchSingleRunResult): string {
     `[MIA bench:${res.mode}]`,
     `driver=${res.driver}`,
     `repos=${res.repoCount}`,
+    `format_ok=${res.formatOkCount}/${res.taskCount} (${res.formatOkRate.toFixed(1)}%)`,
+    `verify_ok=${res.verifyOkCount}/${res.taskCount} (${res.verifyOkRate.toFixed(1)}%)`,
     `strict_pass=${res.strictPassedCount}/${res.taskCount} (${res.strictPassRate.toFixed(1)}%)`,
     `patched_pass=${res.patchedPassedCount}/${res.taskCount} (${res.patchedPassRate.toFixed(1)}%)`,
     `cost_to_completion=$${res.costToCompletionUsd.toFixed(5)}`,
@@ -116,7 +118,7 @@ export async function runBenchCli(
         for (const mt of result.mia.tasks) {
           const bt = result.baseline.tasks.find((b) => b.task_id === mt.task_id);
           const attempts = (result.mia.attemptsByTask[mt.task_id] ?? [])
-            .map((a) => `${a.tier}:${a.effort}(${a.tokIn}/${a.tokOut},${a.latencyMs}ms,wait=${a.throttleWaitMs}ms,${a.strictPassed ? 'STRICT_OK' : a.usedFallbackPatch ? 'PATCH_FB' : 'FAIL'})`)
+            .map((a) => `${a.tier}:${a.effort}(${a.tokIn}/${a.tokOut},reason=${a.reasoningTokens},finish=${a.finishReason},${a.latencyMs}ms,wait=${a.throttleWaitMs}ms,fmt=${a.formatOk ? 'OK' : 'FAIL'},ver=${a.verifyOk ? 'OK' : 'FAIL'},${a.strictPassed ? 'STRICT_OK' : 'FAIL'})`)
             .join(' -> ');
           io.stdout(
             `${mt.task_id} | base=${bt ? `${bt.duration_ms}ms ${bt.tok_in}/${bt.tok_out} $${bt.cost_usd.toFixed(5)}` : 'n/a'} | mia=${mt.duration_ms}ms ${mt.tok_in}/${mt.tok_out} $${mt.cost_usd.toFixed(5)} esc=${mt.escalations} [${attempts}]`,

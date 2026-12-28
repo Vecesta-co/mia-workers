@@ -26,7 +26,7 @@ import {
 
 export type BenchMode = 'baseline' | 'mia' | 'compare';
 
-export const DEFAULT_LIVE_MAX_TOKENS = 8192;
+export const DEFAULT_LIVE_MAX_TOKENS = 16384;
 const TARGET_TPM_BUDGET = 6000;
 
 interface TpmEvent {
@@ -80,9 +80,13 @@ export interface BenchAttemptRecord {
   model: string;
   tokIn: number;
   tokOut: number;
+  reasoningTokens: number;
+  finishReason: string;
   costUsd: number;
   latencyMs: number;
   throttleWaitMs: number;
+  formatOk: boolean;
+  verifyOk: boolean;
   passed: boolean;
   strictPassed: boolean;
   usedFallbackPatch: boolean;
@@ -99,6 +103,10 @@ export interface BenchSingleRunResult {
   triageModel: string;
   passedCount: number;
   passRate: number;
+  formatOkCount: number;
+  formatOkRate: number;
+  verifyOkCount: number;
+  verifyOkRate: number;
   strictPassedCount: number;
   strictPassRate: number;
   patchedPassedCount: number;
@@ -313,6 +321,7 @@ async function callLiveOpenAiCompatible(params: {
   reasoningEffort?: 'low' | 'medium' | 'high';
 }): Promise<{
   text: string;
+  finishReason: string;
   usage: {
     input: number;
     output: number;
@@ -383,22 +392,27 @@ async function callLiveOpenAiCompatible(params: {
     }
 
     const json = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string | null } }>;
+      choices?: Array<{ finish_reason?: string; message?: { content?: string | null } }>;
       usage?: {
         prompt_tokens?: number;
         completion_tokens?: number;
         prompt_tokens_details?: { cached_tokens?: number };
+        completion_tokens_details?: { reasoning_tokens?: number };
       };
     };
     const text = json.choices?.[0]?.message?.content ?? '';
+    const finishReason = json.choices?.[0]?.finish_reason ?? 'unknown';
+    const reasoningTokens =
+      json.usage?.completion_tokens_details?.reasoning_tokens ?? 0;
     return {
       text,
+      finishReason,
       usage: {
         input: json.usage?.prompt_tokens ?? 0,
         output: json.usage?.completion_tokens ?? 0,
         cacheRead: json.usage?.prompt_tokens_details?.cached_tokens ?? 0,
         cacheWrite: 0,
-        thinking: 0,
+        thinking: reasoningTokens,
       },
       latencyMs,
     };
@@ -461,6 +475,69 @@ function applyLivePatchFromResponse(
   return { matchedAny };
 }
 
+export async function executeWithCostAccounting<T>(params: {
+  model: string;
+  usage: () => {
+    tok_in: number;
+    tok_out: number;
+    tok_cache_read: number;
+    tok_cache_write: number;
+    tok_thinking: number;
+  };
+  pricingPath?: string;
+  ledger: MeasurementLedger;
+  requestId: string;
+  client: string;
+  mode: string;
+  tier: string;
+  latencyMs: () => number;
+  runVerify: () => T | Promise<T>;
+}): Promise<{
+  verifyOk: boolean;
+  verifyError: string | null;
+  costUsd: number;
+}> {
+  let verifyOk = false;
+  let verifyError: string | null = null;
+  let costUsd = 0;
+
+  try {
+    await params.runVerify();
+    verifyOk = true;
+  } catch (err) {
+    verifyOk = false;
+    verifyError = err instanceof Error ? err.message : String(err);
+  } finally {
+    const u = params.usage();
+    costUsd = computeCostUsd(params.model, u, params.pricingPath) ?? 0;
+    await withMeasurementLedger(
+      {
+        ledger: params.ledger,
+        requestId: params.requestId,
+        client: params.client,
+        mode: params.mode,
+        tier: params.tier,
+        escalations: 0,
+        thinkerModel: params.model,
+        coderModel: params.model,
+        tokIn: u.tok_in,
+        tokOut: u.tok_out,
+        tokCacheRead: u.tok_cache_read,
+        tokCacheWrite: u.tok_cache_write,
+        tokThinking: u.tok_thinking,
+        latencyMs: Math.max(1, Math.round(params.latencyMs())),
+        triageConfidence: 1.0,
+        outcome: verifyOk ? 'success' : 'failure',
+        error: verifyError,
+        pricingPath: params.pricingPath,
+      },
+      async () => {},
+    );
+  }
+
+  return { verifyOk, verifyError, costUsd };
+}
+
 async function runSingleMode(
   mode: 'baseline' | 'mia',
   tasks: BenchTask[],
@@ -515,6 +592,8 @@ async function runSingleMode(
   let executionCostUsd = 0;
   let escalationCostUsd = 0;
   let passedCount = 0;
+  let formatOkCount = 0;
+  let verifyOkCount = 0;
   let strictPassedCount = 0;
   let patchedPassedCount = 0;
   let firstAttemptPassedCount = 0;
@@ -541,6 +620,8 @@ async function runSingleMode(
       let tokCacheWrite = 0;
       let tokThinking = 0;
       let passed = false;
+      let formatOk = false;
+      let verifyOk = false;
       let strictPassed = false;
       let patchedPassed = false;
       let taskError: string | null = null;
@@ -550,6 +631,8 @@ async function runSingleMode(
           let usedFallbackPatch = false;
           let waitMs = 0;
           let callLatencyMs = 0;
+          let finishReason = 'fixture';
+          let reasoningTokens = 0;
           if (driver === 'live') {
             waitMs = await pacer.waitForBudget(2500);
             const liveRes = shouldUseOpenAiLive(frontierModel)
@@ -566,6 +649,8 @@ async function runSingleMode(
                 });
             pacer.record(liveRes.usage.input + liveRes.usage.output);
             callLatencyMs = liveRes.latencyMs;
+            finishReason = 'finishReason' in liveRes ? String(liveRes.finishReason) : 'stop';
+            reasoningTokens = liveRes.usage.thinking;
             tokIn = liveRes.usage.input;
             tokOut = liveRes.usage.output;
             tokCacheRead = liveRes.usage.cacheRead;
@@ -574,6 +659,7 @@ async function runSingleMode(
             const patchRes = applyLivePatchFromResponse(workspaceDir, liveRes.text, task);
             usedFallbackPatch = !patchRes.matchedAny;
             if (usedFallbackPatch) fallbackPatchCount += 1;
+            formatOk = patchRes.matchedAny;
           } else {
             tokIn = task.baselineProfile.tokIn;
             tokOut = task.baselineProfile.tokOut;
@@ -581,11 +667,37 @@ async function runSingleMode(
             tokCacheWrite = task.baselineProfile.tokCacheWrite;
             tokThinking = task.baselineProfile.tokThinking;
             task.applyPatch(workspaceDir);
+            formatOk = true;
           }
 
-          await task.verify(workspaceDir);
-          patchedPassed = true;
-          strictPassed = driver === 'fixture' ? true : !usedFallbackPatch;
+          const accounted = await executeWithCostAccounting({
+            model: frontierModel,
+            usage: () => ({
+              tok_in: tokIn,
+              tok_out: tokOut,
+              tok_cache_read: tokCacheRead,
+              tok_cache_write: tokCacheWrite,
+              tok_thinking: tokThinking,
+            }),
+            pricingPath,
+            ledger,
+            requestId: `${runId}:${task.id}`,
+            client: 'mia-bench-baseline',
+            mode: 'baseline',
+            tier: 'frontier',
+            latencyMs: () =>
+              driver === 'fixture'
+                ? Math.max(1, Math.round(performance.now() - taskStart))
+                : callLatencyMs,
+            runVerify: () => task.verify(workspaceDir),
+          });
+
+          verifyOk = accounted.verifyOk;
+          costUsd = accounted.costUsd;
+          executionCostUsd += costUsd;
+          firstAttemptUsd += costUsd;
+          patchedPassed = verifyOk;
+          strictPassed = formatOk && verifyOk;
           passed = strictPassed;
           if (passed) firstAttemptPassedCount += 1;
           if (driver === 'fixture') {
@@ -593,20 +705,7 @@ async function runSingleMode(
           }
           latencyExclThrottleMs += callLatencyMs;
 
-          const computed = computeCostUsd(
-            frontierModel,
-            {
-              tok_in: tokIn,
-              tok_out: tokOut,
-              tok_cache_read: tokCacheRead,
-              tok_cache_write: tokCacheWrite,
-              tok_thinking: tokThinking,
-            },
-            pricingPath,
-          );
-          costUsd = computed ?? 0;
-          executionCostUsd += costUsd;
-          firstAttemptUsd += costUsd;
+          taskError = accounted.verifyError ?? (usedFallbackPatch ? 'no === FILE: === block emitted (fallback patch used for diagnostics only)' : null);
           taskAttempts.push({
             attempt: 1,
             tier: 'frontier',
@@ -614,38 +713,18 @@ async function runSingleMode(
             model: frontierModel,
             tokIn,
             tokOut,
+            reasoningTokens,
+            finishReason,
             costUsd,
             latencyMs: callLatencyMs,
             throttleWaitMs: waitMs,
+            formatOk,
+            verifyOk,
             passed,
             strictPassed,
             usedFallbackPatch,
-            error: usedFallbackPatch ? 'no === FILE: === block emitted (fallback patch used for diagnostics only)' : null,
+            error: taskError,
           });
-
-          await withMeasurementLedger(
-            {
-              ledger,
-              requestId: `${runId}:${task.id}`,
-              client: 'mia-bench-baseline',
-              mode: 'baseline',
-              tier: 'frontier',
-              escalations: 0,
-              thinkerModel: frontierModel,
-              coderModel: frontierModel,
-              tokIn,
-              tokOut,
-              tokCacheRead,
-              tokCacheWrite,
-              tokThinking,
-              latencyMs: Math.max(1, Math.round(performance.now() - taskStart)),
-              triageConfidence: 1.0,
-              outcome: 'success',
-              error: null,
-              pricingPath,
-            },
-            async () => {},
-          );
         } else {
           const contextProvider = repoContextProviders.get(task.repo);
           const sessionId = `${runId}-${task.id}`;
@@ -674,6 +753,8 @@ async function runSingleMode(
           let attempt1LatencyMs = 0;
           let attempt1WaitMs = 0;
           let attempt1FallbackPatch = false;
+          let attempt1FinishReason = 'fixture';
+          let attempt1ReasoningTokens = 0;
           let attempt1Effort: 'low' | 'medium' | 'high' = 'medium';
           let taskTriageCost = 0;
 
@@ -743,6 +824,8 @@ async function runSingleMode(
                 const patchRes = applyLivePatchFromResponse(workspaceDir, liveRes.text, task);
                 attempt1FallbackPatch = !patchRes.matchedAny;
                 if (attempt1FallbackPatch) fallbackPatchCount += 1;
+                attempt1FinishReason = 'finishReason' in liveRes ? String(liveRes.finishReason) : 'stop';
+                attempt1ReasoningTokens = liveRes.usage.thinking;
                 capturedLiveUsage = liveRes.usage;
                 attempt1LatencyMs += liveRes.latencyMs;
                 return {
@@ -793,9 +876,13 @@ async function runSingleMode(
               model: pipeResult1.executedModel,
               tokIn: a1TokIn,
               tokOut: a1TokOut,
+              reasoningTokens: 0,
+              finishReason: 'fixture',
               costUsd: attempt1Cost,
               latencyMs: Math.max(1, Math.round(performance.now() - taskStart)),
               throttleWaitMs: 0,
+              formatOk: true,
+              verifyOk: false,
               passed: false,
               strictPassed: false,
               usedFallbackPatch: false,
@@ -871,6 +958,8 @@ async function runSingleMode(
 
             await task.verify(workspaceDir);
             passed = true;
+            formatOk = true;
+            verifyOk = true;
             strictPassed = true;
             patchedPassed = true;
             const retryLat = Math.max(1, Math.round(performance.now() - taskStart));
@@ -882,36 +971,40 @@ async function runSingleMode(
               model: retryRes.executedModel,
               tokIn: rTokIn,
               tokOut: rTokOut,
+              reasoningTokens: 0,
+              finishReason: 'fixture',
               costUsd: retryCost,
               latencyMs: retryLat,
               throttleWaitMs: 0,
+              formatOk: true,
+              verifyOk: true,
               passed: true,
               strictPassed: true,
               usedFallbackPatch: false,
               error: null,
             });
           } else {
-            // Attempt 1 verification (strict = unpatched & verified; patched = diagnostic only)
+            // Attempt 1 verification (format_ok / verify_ok / strict = format_ok && verify_ok)
             let attempt1Err: string | null = null;
-            let a1Strict = false;
-            let a1Patched = false;
+            const a1FormatOk = driver === 'fixture' ? true : !attempt1FallbackPatch;
+            let a1VerifyOk = false;
             try {
               await task.verify(workspaceDir);
-              a1Patched = true;
-              a1Strict = driver === 'fixture' ? true : !attempt1FallbackPatch;
-              passed = a1Strict;
-              if (a1Strict) firstAttemptPassedCount += 1;
-              if (!a1Strict && attempt1FallbackPatch) {
-                attempt1Err = 'no === FILE: === block emitted (fallback patch used for diagnostics only)';
-              }
+              a1VerifyOk = true;
             } catch (err) {
               attempt1Err = err instanceof Error ? err.message : String(err);
-              passed = false;
-              a1Strict = false;
-              a1Patched = false;
+              a1VerifyOk = false;
             }
+            const a1Strict = a1FormatOk && a1VerifyOk;
+            passed = a1Strict;
+            formatOk = a1FormatOk;
+            verifyOk = a1VerifyOk;
             strictPassed = a1Strict;
-            patchedPassed = a1Patched;
+            patchedPassed = a1VerifyOk;
+            if (a1Strict) firstAttemptPassedCount += 1;
+            if (a1VerifyOk && !a1FormatOk) {
+              attempt1Err = 'no === FILE: === block emitted (fallback patch used for diagnostics only)';
+            }
             const a1Lat = driver === 'live' ? attempt1LatencyMs : Math.max(1, Math.round(performance.now() - taskStart));
             latencyExclThrottleMs += a1Lat;
             taskAttempts.push({
@@ -921,9 +1014,13 @@ async function runSingleMode(
               model: pipeResult1.executedModel,
               tokIn: a1TokIn,
               tokOut: a1TokOut,
+              reasoningTokens: attempt1ReasoningTokens,
+              finishReason: attempt1FinishReason,
               costUsd: attempt1Cost,
               latencyMs: a1Lat,
               throttleWaitMs: attempt1WaitMs,
+              formatOk: a1FormatOk,
+              verifyOk: a1VerifyOk,
               passed: a1Strict,
               strictPassed: a1Strict,
               usedFallbackPatch: attempt1FallbackPatch,
@@ -998,18 +1095,25 @@ async function runSingleMode(
                 tokCacheWrite += liveRes.usage.cacheWrite;
                 tokThinking += liveRes.usage.thinking;
 
-                let eStrict = false;
+                const eFormatOk = !usedFb;
+                let eVerifyOk = false;
                 try {
                   await task.verify(workspaceDir);
+                  eVerifyOk = true;
                   patchedPassed = true;
-                  eStrict = !usedFb;
-                  passed = eStrict;
-                  strictPassed = eStrict;
-                  lastErr = eStrict ? null : 'no === FILE: === block emitted (fallback patch used for diagnostics only)';
                 } catch (err) {
-                  passed = false;
-                  strictPassed = false;
+                  eVerifyOk = false;
                   lastErr = err instanceof Error ? err.message : String(err);
+                }
+                const eStrict = eFormatOk && eVerifyOk;
+                formatOk = eFormatOk;
+                verifyOk = eVerifyOk;
+                passed = eStrict;
+                strictPassed = eStrict;
+                if (eVerifyOk && !eFormatOk) {
+                  lastErr = 'no === FILE: === block emitted (fallback patch used for diagnostics only)';
+                } else if (eStrict) {
+                  lastErr = null;
                 }
                 taskAttempts.push({
                   attempt: bump + 1,
@@ -1018,9 +1122,13 @@ async function runSingleMode(
                   model: escModel,
                   tokIn: liveRes.usage.input,
                   tokOut: liveRes.usage.output,
+                  reasoningTokens: liveRes.usage.thinking,
+                  finishReason: 'finishReason' in liveRes ? String(liveRes.finishReason) : 'stop',
                   costUsd: escCost,
                   latencyMs: liveRes.latencyMs,
                   throttleWaitMs: escWaitMs,
+                  formatOk: eFormatOk,
+                  verifyOk: eVerifyOk,
                   passed: eStrict,
                   strictPassed: eStrict,
                   usedFallbackPatch: usedFb,
@@ -1043,6 +1151,12 @@ async function runSingleMode(
 
       if (passed) {
         passedCount += 1;
+      }
+      if (formatOk) {
+        formatOkCount += 1;
+      }
+      if (verifyOk) {
+        verifyOkCount += 1;
       }
       if (strictPassed) {
         strictPassedCount += 1;
@@ -1099,6 +1213,10 @@ async function runSingleMode(
 
   const firstAttemptPassRate =
     tasks.length > 0 ? (firstAttemptPassedCount / tasks.length) * 100 : 0;
+  const formatOkRate =
+    tasks.length > 0 ? (formatOkCount / tasks.length) * 100 : 0;
+  const verifyOkRate =
+    tasks.length > 0 ? (verifyOkCount / tasks.length) * 100 : 0;
   const strictPassRate =
     tasks.length > 0 ? (strictPassedCount / tasks.length) * 100 : 0;
   const patchedPassRate =
@@ -1114,6 +1232,10 @@ async function runSingleMode(
     triageModel: triageProv.model,
     passedCount,
     passRate,
+    formatOkCount,
+    formatOkRate,
+    verifyOkCount,
+    verifyOkRate,
     strictPassedCount,
     strictPassRate,
     patchedPassedCount,
