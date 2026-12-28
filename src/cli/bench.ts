@@ -55,7 +55,7 @@ function formatProvenanceBanner(result: BenchRunnerOutput): string {
         : '';
     return `SOURCE: live | provider: ${provider} | model: ${shortModels} | max_tokens: ${sample.maxTokens} | triage: ${sample.triageModel} | ${sample.taskCount} tasks | ${sample.repoCount} repos${leverSuffix}`;
   }
-  return `SOURCE: fixture | ${sample.taskCount} tasks | ${sample.repoCount} repos`;
+  return `SOURCE: fixture | max_tokens: ${sample.maxTokens} | ${sample.taskCount} tasks | ${sample.repoCount} repos`;
 }
 
 export async function runBenchCli(
@@ -112,18 +112,16 @@ export async function runBenchCli(
       io.stdout(
         `[MIA bench:ratio-note] Bench triage:execution ratio is ~1:1; real agent usage is ~1:40 (evidenced by triage_calls=1 over 6 live turns). The bench therefore over-weights triage overhead.`,
       );
-      if (result.mia.driver === 'live') {
-        io.stdout('');
-        io.stdout('### Per-Task Latency & Tokens (excl. throttle wait)');
-        for (const mt of result.mia.tasks) {
-          const bt = result.baseline.tasks.find((b) => b.task_id === mt.task_id);
-          const attempts = (result.mia.attemptsByTask[mt.task_id] ?? [])
-            .map((a) => `${a.tier}:${a.effort}(${a.tokIn}/${a.tokOut},reason=${a.reasoningTokens},finish=${a.finishReason},${a.latencyMs}ms,wait=${a.throttleWaitMs}ms,fmt=${a.formatOk ? 'OK' : 'FAIL'},ver=${a.verifyOk ? 'OK' : 'FAIL'},${a.strictPassed ? 'STRICT_OK' : 'FAIL'})`)
-            .join(' -> ');
-          io.stdout(
-            `${mt.task_id} | base=${bt ? `${bt.duration_ms}ms ${bt.tok_in}/${bt.tok_out} $${bt.cost_usd.toFixed(5)}` : 'n/a'} | mia=${mt.duration_ms}ms ${mt.tok_in}/${mt.tok_out} $${mt.cost_usd.toFixed(5)} esc=${mt.escalations} [${attempts}]`,
-          );
-        }
+      io.stdout('');
+      io.stdout('### Per-Task Latency & Tokens (excl. throttle wait)');
+      for (const mt of result.mia.tasks) {
+        const bt = result.baseline.tasks.find((b) => b.task_id === mt.task_id);
+        const attempts = (result.mia.attemptsByTask[mt.task_id] ?? [])
+          .map((a) => `${a.tier}:${a.effort}(${a.tokIn}/${a.tokOut},reason=${a.reasoningTokens},finish=${a.finishReason},${a.latencyMs}ms,wait=${a.throttleWaitMs}ms,fmt=${a.formatOk ? 'OK' : 'FAIL'},ver=${a.verifyOk ? 'OK' : 'FAIL'},${a.strictPassed ? 'STRICT_OK' : 'FAIL'})`)
+          .join(' -> ');
+        io.stdout(
+          `${mt.task_id} | base=${bt ? `${bt.duration_ms}ms ${bt.tok_in}/${bt.tok_out} $${bt.cost_usd.toFixed(5)}` : 'n/a'} | mia=${mt.duration_ms}ms ${mt.tok_in}/${mt.tok_out} $${mt.cost_usd.toFixed(5)} esc=${mt.escalations} [${attempts}]`,
+        );
       }
     }
 

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { executeWithCostAccounting } from '../bench/runner.js';
+import { executeWithCostAccounting, gradeBenchAttempt } from '../bench/runner.js';
 import { computeCostUsd } from '../src/ledger/cost.js';
 import { MeasurementLedger } from '../src/ledger/db.js';
 
@@ -59,5 +59,33 @@ describe('L5.A: Benchmark cost accounting runs in finally even when verify() thr
     expect(events[0].tok_in).toBe(96);
     expect(events[0].tok_out).toBe(3494);
     expect(events[0].cost_usd).toBeCloseTo(expectedCost!, 8);
+  });
+
+  it('grades truncated responses (finish_reason=length) as format_ok=false and strictPassed=false even if fallback patch passes verify()', () => {
+    const truncatedNoBlock = gradeBenchAttempt({
+      matchedFileBlock: false,
+      finishReason: 'length',
+      verifyOk: true,
+    });
+    expect(truncatedNoBlock.formatOk).toBe(false);
+    expect(truncatedNoBlock.verifyOk).toBe(true);
+    expect(truncatedNoBlock.strictPassed).toBe(false);
+
+    const truncatedWithPartialBlock = gradeBenchAttempt({
+      matchedFileBlock: true,
+      finishReason: 'length',
+      verifyOk: true,
+    });
+    expect(truncatedWithPartialBlock.formatOk).toBe(false);
+    expect(truncatedWithPartialBlock.strictPassed).toBe(false);
+
+    const cleanPass = gradeBenchAttempt({
+      matchedFileBlock: true,
+      finishReason: 'stop',
+      verifyOk: true,
+    });
+    expect(cleanPass.formatOk).toBe(true);
+    expect(cleanPass.verifyOk).toBe(true);
+    expect(cleanPass.strictPassed).toBe(true);
   });
 });

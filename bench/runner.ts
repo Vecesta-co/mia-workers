@@ -448,6 +448,20 @@ function effortForTier(tier: Tier | 'frontier'): 'low' | 'medium' | 'high' {
   return 'low';
 }
 
+export function gradeBenchAttempt(params: {
+  matchedFileBlock: boolean;
+  finishReason: string;
+  verifyOk: boolean;
+}): { formatOk: boolean; verifyOk: boolean; strictPassed: boolean } {
+  const truncated = params.finishReason === 'length';
+  const formatOk = !truncated && params.matchedFileBlock;
+  return {
+    formatOk,
+    verifyOk: params.verifyOk,
+    strictPassed: formatOk && params.verifyOk,
+  };
+}
+
 function applyLivePatchFromResponse(
   workspaceDir: string,
   responseText: string,

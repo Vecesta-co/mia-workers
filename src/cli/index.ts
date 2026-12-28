@@ -302,9 +302,9 @@ export async function runCli(
         cmd
           .option('mode', {
             type: 'string',
-            choices: ['baseline', 'mia', 'compare', 'live'] as const,
+            choices: ['baseline', 'mia', 'compare', 'live', 'fixture'] as const,
             default: 'mia',
-            description: 'Benchmark mode: baseline | mia | compare | live (alias for --mode compare --live)',
+            description: 'Benchmark mode: baseline | mia | compare | live | fixture (--mode fixture is an alias for compare without --live)',
           })
           .option('live', {
             type: 'boolean',
@@ -329,10 +329,10 @@ export async function runCli(
           return;
         }
         handledCommand = true;
-        const rawMode = args.mode as 'baseline' | 'mia' | 'compare' | 'live';
-        const isLive = Boolean(args.live) || rawMode === 'live';
+        const rawMode = args.mode as 'baseline' | 'mia' | 'compare' | 'live' | 'fixture';
+        const isLive = rawMode === 'fixture' ? false : Boolean(args.live) || rawMode === 'live';
         const resolvedMode: 'baseline' | 'mia' | 'compare' =
-          rawMode === 'live' ? 'compare' : rawMode;
+          rawMode === 'live' || rawMode === 'fixture' ? 'compare' : rawMode;
         exitCode = await runBenchCli(
           {
             mode: resolvedMode,
@@ -444,8 +444,8 @@ export async function runCli(
           'Run the 30-task, 3-repo benchmark suite under baseline, mia, compare, or live routing.',
           '',
           'Options:',
-          '  --mode     Benchmark mode: baseline | mia | compare | live (default: mia)',
-          '             (--mode live is an alias for --mode compare --live)',
+          '  --mode     Benchmark mode: baseline | mia | compare | live | fixture (default: mia)',
+          '             (--mode live = compare + --live; --mode fixture = compare without --live)',
           '  --live     Use live upstream provider APIs instead of fixture replay (default: false)',
           '  --config   Path to MIA YAML configuration file (default: mia.config.yaml)',
           '  --db       Path to SQLite measurement ledger database (default: ./data/mia-measurement.db)',
