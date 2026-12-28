@@ -48,9 +48,9 @@ describe('Benchmark Runner (30 Tasks / 3 Repos), Report Table & CLI Init/Doctor'
     expect(stderrBase).toEqual([]);
     expect(baseExit).toBe(0);
     expect(stdoutBase.join('\n')).toContain('[MIA bench:baseline]');
-    expect(stdoutBase.join('\n')).toContain('eventual_pass=30/30');
+    expect(stdoutBase.join('\n')).toContain('strict_pass=30/30');
     expect(stdoutBase.join('\n')).toContain('cost_to_completion=');
-    expect(stdoutBase.join('\n')).toContain('first_attempt_cost=');
+    expect(stdoutBase.join('\n')).toContain('triage=$');
 
     const stdoutMia: string[] = [];
     const stderrMia: string[] = [];
@@ -64,9 +64,9 @@ describe('Benchmark Runner (30 Tasks / 3 Repos), Report Table & CLI Init/Doctor'
     expect(stderrMia).toEqual([]);
     expect(miaExit).toBe(0);
     expect(stdoutMia.join('\n')).toContain('[MIA bench:mia]');
-    expect(stdoutMia.join('\n')).toContain('eventual_pass=30/30');
+    expect(stdoutMia.join('\n')).toContain('strict_pass=30/30');
     expect(stdoutMia.join('\n')).toContain('cost_to_completion=');
-    expect(stdoutMia.join('\n')).toContain('first_attempt_pass=');
+    expect(stdoutMia.join('\n')).toContain('latency_excl_throttle=');
 
     const reportLines: string[] = [];
     const reportExit = await runCli(

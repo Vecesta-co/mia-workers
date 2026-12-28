@@ -26,9 +26,46 @@ import {
 
 export type BenchMode = 'baseline' | 'mia' | 'compare';
 
+export const DEFAULT_LIVE_MAX_TOKENS = 8192;
+const TARGET_TPM_BUDGET = 6000;
+
+interface TpmEvent {
+  ts: number;
+  tokens: number;
+}
+
+class AdaptiveTpmPacer {
+  private readonly events: TpmEvent[] = [];
+  totalWaitMs = 0;
+
+  async waitForBudget(estimatedTokens: number): Promise<number> {
+    let waited = 0;
+    while (true) {
+      const now = Date.now();
+      while (this.events.length > 0 && now - this.events[0].ts >= 60_000) {
+        this.events.shift();
+      }
+      const used = this.events.reduce((sum, e) => sum + e.tokens, 0);
+      if (this.events.length === 0 || used + estimatedTokens <= TARGET_TPM_BUDGET) {
+        break;
+      }
+      const sleepMs = Math.min(Math.max(1000, 60_000 - (now - this.events[0].ts) + 250), 61_000);
+      await new Promise((r) => setTimeout(r, sleepMs));
+      waited += sleepMs;
+    }
+    this.totalWaitMs += waited;
+    return waited;
+  }
+
+  record(tokens: number): void {
+    this.events.push({ ts: Date.now(), tokens: Math.max(1, tokens) });
+  }
+}
+
 export interface BenchRunnerOptions {
   mode: BenchMode;
   live?: boolean;
+  maxTokens?: number;
   dbPath?: string;
   configPath?: string;
   pricingPath?: string;
@@ -45,7 +82,9 @@ export interface BenchAttemptRecord {
   tokOut: number;
   costUsd: number;
   latencyMs: number;
+  throttleWaitMs: number;
   passed: boolean;
+  strictPassed: boolean;
   usedFallbackPatch: boolean;
   error: string | null;
 }
@@ -56,14 +95,25 @@ export interface BenchSingleRunResult {
   driver: 'fixture' | 'live';
   repoCount: number;
   taskCount: number;
+  maxTokens: number;
+  triageModel: string;
   passedCount: number;
   passRate: number;
+  strictPassedCount: number;
+  strictPassRate: number;
+  patchedPassedCount: number;
+  patchedPassRate: number;
   totalUsd: number;
+  triageCostUsd: number;
+  executionCostUsd: number;
+  escalationCostUsd: number;
   firstAttemptPassedCount: number;
   firstAttemptPassRate: number;
   firstAttemptUsd: number;
   costToCompletionUsd: number;
   timeToCompletionMs: number;
+  latencyExclThrottleMs: number;
+  throttleWaitMs: number;
   eventualPassedCount: number;
   eventualPassRate: number;
   totalEscalations: number;
@@ -294,7 +344,7 @@ async function callLiveOpenAiCompatible(params: {
 
   const payload: Record<string, unknown> = {
     model: params.model,
-    max_tokens: params.maxTokens ?? 1536,
+    max_tokens: params.maxTokens ?? DEFAULT_LIVE_MAX_TOKENS,
     messages,
   };
   if (
@@ -456,14 +506,22 @@ async function runSingleMode(
     { cooldown429Ms: 2_000 },
   );
 
+  const maxTokens = options.maxTokens ?? DEFAULT_LIVE_MAX_TOKENS;
+  const pacer = new AdaptiveTpmPacer();
   const taskRows: BenchTaskRow[] = [];
   const attemptsByTask: Record<string, BenchAttemptRecord[]> = {};
   let totalUsd = 0;
+  let triageCostUsd = 0;
+  let executionCostUsd = 0;
+  let escalationCostUsd = 0;
   let passedCount = 0;
+  let strictPassedCount = 0;
+  let patchedPassedCount = 0;
   let firstAttemptPassedCount = 0;
   let firstAttemptUsd = 0;
   let totalEscalations = 0;
   let fallbackPatchCount = 0;
+  let latencyExclThrottleMs = 0;
   const runStart = performance.now();
 
   try {
@@ -483,22 +541,31 @@ async function runSingleMode(
       let tokCacheWrite = 0;
       let tokThinking = 0;
       let passed = false;
+      let strictPassed = false;
+      let patchedPassed = false;
       let taskError: string | null = null;
 
       try {
         if (mode === 'baseline') {
           let usedFallbackPatch = false;
+          let waitMs = 0;
+          let callLatencyMs = 0;
           if (driver === 'live') {
+            waitMs = await pacer.waitForBudget(2500);
             const liveRes = shouldUseOpenAiLive(frontierModel)
               ? await callLiveOpenAiCompatible({
                   model: frontierModel,
                   prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
+                  maxTokens,
                   reasoningEffort: 'high',
                 })
               : await callLiveAnthropic({
                   model: frontierModel,
                   prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
+                  maxTokens,
                 });
+            pacer.record(liveRes.usage.input + liveRes.usage.output);
+            callLatencyMs = liveRes.latencyMs;
             tokIn = liveRes.usage.input;
             tokOut = liveRes.usage.output;
             tokCacheRead = liveRes.usage.cacheRead;
@@ -517,8 +584,14 @@ async function runSingleMode(
           }
 
           await task.verify(workspaceDir);
-          passed = true;
-          firstAttemptPassedCount += 1;
+          patchedPassed = true;
+          strictPassed = driver === 'fixture' ? true : !usedFallbackPatch;
+          passed = strictPassed;
+          if (passed) firstAttemptPassedCount += 1;
+          if (driver === 'fixture') {
+            callLatencyMs = Math.max(1, Math.round(performance.now() - taskStart));
+          }
+          latencyExclThrottleMs += callLatencyMs;
 
           const computed = computeCostUsd(
             frontierModel,
@@ -532,6 +605,7 @@ async function runSingleMode(
             pricingPath,
           );
           costUsd = computed ?? 0;
+          executionCostUsd += costUsd;
           firstAttemptUsd += costUsd;
           taskAttempts.push({
             attempt: 1,
@@ -541,10 +615,12 @@ async function runSingleMode(
             tokIn,
             tokOut,
             costUsd,
-            latencyMs: Math.max(1, Math.round(performance.now() - taskStart)),
-            passed: true,
+            latencyMs: callLatencyMs,
+            throttleWaitMs: waitMs,
+            passed,
+            strictPassed,
             usedFallbackPatch,
-            error: null,
+            error: usedFallbackPatch ? 'no === FILE: === block emitted (fallback patch used for diagnostics only)' : null,
           });
 
           await withMeasurementLedger(
@@ -596,8 +672,40 @@ async function runSingleMode(
             thinking: 0,
           };
           let attempt1LatencyMs = 0;
+          let attempt1WaitMs = 0;
           let attempt1FallbackPatch = false;
           let attempt1Effort: 'low' | 'medium' | 'high' = 'medium';
+          let taskTriageCost = 0;
+
+          const liveTriageFetch: typeof fetch = async (input, init) => {
+            attempt1WaitMs += await pacer.waitForBudget(800);
+            const tStart = performance.now();
+            const res = await globalThis.fetch(input, init);
+            attempt1LatencyMs += Math.max(1, Math.round(performance.now() - tStart));
+            try {
+              const cloned = await res.clone().json() as {
+                usage?: { prompt_tokens?: number; completion_tokens?: number };
+              };
+              const inTok = cloned?.usage?.prompt_tokens ?? 0;
+              const outTok = cloned?.usage?.completion_tokens ?? 0;
+              pacer.record(inTok + outTok);
+              taskTriageCost +=
+                computeCostUsd(
+                  triageProv.model,
+                  {
+                    tok_in: inTok,
+                    tok_out: outTok,
+                    tok_cache_read: 0,
+                    tok_cache_write: 0,
+                    tok_thinking: 0,
+                  },
+                  pricingPath,
+                ) ?? 0;
+            } catch {
+              // ignore non-JSON clone errors
+            }
+            return res;
+          };
 
           const pipeResult1 = await executePipeline(
             initialReq,
@@ -607,7 +715,7 @@ async function runSingleMode(
               sessionStore,
               keypool,
               pricingPath,
-              fetchFn: driver === 'live' ? undefined : makeFixtureTriageFetch(task),
+              fetchFn: driver === 'live' ? liveTriageFetch : makeFixtureTriageFetch(task),
               contextProvider,
               contextElaboration: task.elaboration,
             },
@@ -615,24 +723,28 @@ async function runSingleMode(
               const eff = effortForTier((execReq.meta?.tier as Tier | undefined) ?? 'medium');
               attempt1Effort = eff;
               if (driver === 'live') {
+                attempt1WaitMs += await pacer.waitForBudget(2500);
                 const liveRes = shouldUseOpenAiLive(execReq.model)
                   ? await callLiveOpenAiCompatible({
                       model: execReq.model,
                       system: execReq.system,
                       prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
+                      maxTokens,
                       reasoningEffort: eff,
                     })
                   : await callLiveAnthropic({
                       model: execReq.model,
                       system: execReq.system,
                       prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
+                      maxTokens,
                       thinkingConfig: execReq.thinking_config,
                     });
+                pacer.record(liveRes.usage.input + liveRes.usage.output);
                 const patchRes = applyLivePatchFromResponse(workspaceDir, liveRes.text, task);
                 attempt1FallbackPatch = !patchRes.matchedAny;
                 if (attempt1FallbackPatch) fallbackPatchCount += 1;
                 capturedLiveUsage = liveRes.usage;
-                attempt1LatencyMs = liveRes.latencyMs;
+                attempt1LatencyMs += liveRes.latencyMs;
                 return {
                   body: { ok: true },
                   usage: liveRes.usage,
@@ -661,8 +773,10 @@ async function runSingleMode(
           tierUsed = pipeResult1.tier;
           modelUsed = pipeResult1.executedModel;
           const attempt1Cost = pipeResult1.actualCost ?? 0;
-          costUsd += attempt1Cost;
-          firstAttemptUsd += attempt1Cost;
+          triageCostUsd += taskTriageCost;
+          executionCostUsd += attempt1Cost;
+          costUsd += taskTriageCost + attempt1Cost;
+          firstAttemptUsd += taskTriageCost + attempt1Cost;
           const a1TokIn = driver === 'fixture' ? task.miaProfile.tokIn : capturedLiveUsage.input;
           const a1TokOut = driver === 'fixture' ? task.miaProfile.tokOut : capturedLiveUsage.output;
           tokIn += a1TokIn;
@@ -681,7 +795,9 @@ async function runSingleMode(
               tokOut: a1TokOut,
               costUsd: attempt1Cost,
               latencyMs: Math.max(1, Math.round(performance.now() - taskStart)),
+              throttleWaitMs: 0,
               passed: false,
+              strictPassed: false,
               usedFallbackPatch: false,
               error: 'simulated malformed tool call x2',
             });
@@ -743,6 +859,7 @@ async function runSingleMode(
             tierUsed = retryRes.tier;
             modelUsed = retryRes.executedModel;
             const retryCost = retryRes.actualCost ?? 0;
+            escalationCostUsd += retryCost;
             costUsd += retryCost;
             escalations = 1;
             const rTokIn = Math.round(task.miaProfile.tokIn * 0.6);
@@ -754,6 +871,10 @@ async function runSingleMode(
 
             await task.verify(workspaceDir);
             passed = true;
+            strictPassed = true;
+            patchedPassed = true;
+            const retryLat = Math.max(1, Math.round(performance.now() - taskStart));
+            latencyExclThrottleMs += retryLat;
             taskAttempts.push({
               attempt: 2,
               tier: retryRes.tier,
@@ -762,22 +883,37 @@ async function runSingleMode(
               tokIn: rTokIn,
               tokOut: rTokOut,
               costUsd: retryCost,
-              latencyMs: Math.max(1, Math.round(performance.now() - taskStart)),
+              latencyMs: retryLat,
+              throttleWaitMs: 0,
               passed: true,
+              strictPassed: true,
               usedFallbackPatch: false,
               error: null,
             });
           } else {
-            // Attempt 1 verification
+            // Attempt 1 verification (strict = unpatched & verified; patched = diagnostic only)
             let attempt1Err: string | null = null;
+            let a1Strict = false;
+            let a1Patched = false;
             try {
               await task.verify(workspaceDir);
-              passed = true;
-              firstAttemptPassedCount += 1;
+              a1Patched = true;
+              a1Strict = driver === 'fixture' ? true : !attempt1FallbackPatch;
+              passed = a1Strict;
+              if (a1Strict) firstAttemptPassedCount += 1;
+              if (!a1Strict && attempt1FallbackPatch) {
+                attempt1Err = 'no === FILE: === block emitted (fallback patch used for diagnostics only)';
+              }
             } catch (err) {
               attempt1Err = err instanceof Error ? err.message : String(err);
               passed = false;
+              a1Strict = false;
+              a1Patched = false;
             }
+            strictPassed = a1Strict;
+            patchedPassed = a1Patched;
+            const a1Lat = driver === 'live' ? attempt1LatencyMs : Math.max(1, Math.round(performance.now() - taskStart));
+            latencyExclThrottleMs += a1Lat;
             taskAttempts.push({
               attempt: 1,
               tier: pipeResult1.tier,
@@ -786,13 +922,15 @@ async function runSingleMode(
               tokIn: a1TokIn,
               tokOut: a1TokOut,
               costUsd: attempt1Cost,
-              latencyMs: driver === 'live' ? attempt1LatencyMs : Math.max(1, Math.round(performance.now() - taskStart)),
-              passed,
+              latencyMs: a1Lat,
+              throttleWaitMs: attempt1WaitMs,
+              passed: a1Strict,
+              strictPassed: a1Strict,
               usedFallbackPatch: attempt1FallbackPatch,
               error: attempt1Err,
             });
 
-            // L3: In live mode, escalate +1 tier on verification failure (max 2 bumps, honoring Invariant I8)
+            // L3/L4: In live mode, escalate +1 tier on strict failure (max 2 bumps, honoring Invariant I8)
             let lastErr = attempt1Err;
             let currentTier: Tier = pipeResult1.tier;
             if (!passed && driver === 'live') {
@@ -817,18 +955,23 @@ async function runSingleMode(
                   }
                 }
                 const escPrompt = `${task.prompt}\n\nPrevious attempt failed verification with:\n${lastErr ?? 'unknown error'}\n\nFix the issue and return file updates as === FILE: path === blocks.`;
+                const escWaitMs = await pacer.waitForBudget(2500);
                 const liveRes = shouldUseOpenAiLive(escModel)
                   ? await callLiveOpenAiCompatible({
                       model: escModel,
                       system: escSystem,
                       prompt: escPrompt,
+                      maxTokens,
                       reasoningEffort: eff,
                     })
                   : await callLiveAnthropic({
                       model: escModel,
                       system: escSystem,
                       prompt: escPrompt,
+                      maxTokens,
                     });
+                pacer.record(liveRes.usage.input + liveRes.usage.output);
+                latencyExclThrottleMs += liveRes.latencyMs;
                 const patchRes = applyLivePatchFromResponse(workspaceDir, liveRes.text, task);
                 const usedFb = !patchRes.matchedAny;
                 if (usedFb) fallbackPatchCount += 1;
@@ -847,6 +990,7 @@ async function runSingleMode(
                 escalations += 1;
                 tierUsed = currentTier;
                 modelUsed = escModel;
+                escalationCostUsd += escCost;
                 costUsd += escCost;
                 tokIn += liveRes.usage.input;
                 tokOut += liveRes.usage.output;
@@ -854,12 +998,17 @@ async function runSingleMode(
                 tokCacheWrite += liveRes.usage.cacheWrite;
                 tokThinking += liveRes.usage.thinking;
 
+                let eStrict = false;
                 try {
                   await task.verify(workspaceDir);
-                  passed = true;
-                  lastErr = null;
+                  patchedPassed = true;
+                  eStrict = !usedFb;
+                  passed = eStrict;
+                  strictPassed = eStrict;
+                  lastErr = eStrict ? null : 'no === FILE: === block emitted (fallback patch used for diagnostics only)';
                 } catch (err) {
                   passed = false;
+                  strictPassed = false;
                   lastErr = err instanceof Error ? err.message : String(err);
                 }
                 taskAttempts.push({
@@ -871,7 +1020,9 @@ async function runSingleMode(
                   tokOut: liveRes.usage.output,
                   costUsd: escCost,
                   latencyMs: liveRes.latencyMs,
-                  passed,
+                  throttleWaitMs: escWaitMs,
+                  passed: eStrict,
+                  strictPassed: eStrict,
                   usedFallbackPatch: usedFb,
                   error: lastErr,
                 });
@@ -886,11 +1037,18 @@ async function runSingleMode(
         }
       } catch (err) {
         passed = false;
+        strictPassed = false;
         taskError = err instanceof Error ? err.message : String(err);
       }
 
       if (passed) {
         passedCount += 1;
+      }
+      if (strictPassed) {
+        strictPassedCount += 1;
+      }
+      if (patchedPassed) {
+        patchedPassedCount += 1;
       }
       totalUsd += costUsd;
       totalEscalations += escalations;
@@ -941,6 +1099,10 @@ async function runSingleMode(
 
   const firstAttemptPassRate =
     tasks.length > 0 ? (firstAttemptPassedCount / tasks.length) * 100 : 0;
+  const strictPassRate =
+    tasks.length > 0 ? (strictPassedCount / tasks.length) * 100 : 0;
+  const patchedPassRate =
+    tasks.length > 0 ? (patchedPassedCount / tasks.length) * 100 : 0;
 
   return {
     runId,
@@ -948,14 +1110,25 @@ async function runSingleMode(
     driver,
     repoCount,
     taskCount: tasks.length,
+    maxTokens,
+    triageModel: triageProv.model,
     passedCount,
     passRate,
+    strictPassedCount,
+    strictPassRate,
+    patchedPassedCount,
+    patchedPassRate,
     totalUsd,
+    triageCostUsd,
+    executionCostUsd,
+    escalationCostUsd,
     firstAttemptPassedCount,
     firstAttemptPassRate,
     firstAttemptUsd,
     costToCompletionUsd: totalUsd,
     timeToCompletionMs: wallClockMs,
+    latencyExclThrottleMs,
+    throttleWaitMs: pacer.totalWaitMs,
     eventualPassedCount: passedCount,
     eventualPassRate: passRate,
     totalEscalations,

@@ -19,11 +19,15 @@ function formatSingleRunLine(res: BenchSingleRunResult): string {
     `[MIA bench:${res.mode}]`,
     `driver=${res.driver}`,
     `repos=${res.repoCount}`,
-    `eventual_pass=${res.eventualPassedCount}/${res.taskCount} (${res.eventualPassRate.toFixed(1)}%)`,
-    `cost_to_completion=$${res.costToCompletionUsd.toFixed(4)}`,
-    `time_to_completion=${res.timeToCompletionMs}ms`,
-    `first_attempt_pass=${res.firstAttemptPassedCount}/${res.taskCount} (${res.firstAttemptPassRate.toFixed(1)}%)`,
-    `first_attempt_cost=$${res.firstAttemptUsd.toFixed(4)}`,
+    `strict_pass=${res.strictPassedCount}/${res.taskCount} (${res.strictPassRate.toFixed(1)}%)`,
+    `patched_pass=${res.patchedPassedCount}/${res.taskCount} (${res.patchedPassRate.toFixed(1)}%)`,
+    `cost_to_completion=$${res.costToCompletionUsd.toFixed(5)}`,
+    `triage=$${res.triageCostUsd.toFixed(5)}`,
+    `exec=$${res.executionCostUsd.toFixed(5)}`,
+    `esc=$${res.escalationCostUsd.toFixed(5)}`,
+    `latency_excl_throttle=${res.latencyExclThrottleMs}ms`,
+    `wall_clock=${res.timeToCompletionMs}ms`,
+    `throttle_wait=${res.throttleWaitMs}ms`,
     `escalations=${res.totalEscalations}`,
     `fallback_patches=${res.fallbackPatchCount}`,
   ].join(' | ');
@@ -47,7 +51,7 @@ function formatProvenanceBanner(result: BenchRunnerOutput): string {
       modelsUsed.length === 1
         ? ` | lever: reasoning_effort + context (single-model)`
         : '';
-    return `SOURCE: live | provider: ${provider} | model: ${shortModels} | ${sample.taskCount} tasks | ${sample.repoCount} repos${leverSuffix}`;
+    return `SOURCE: live | provider: ${provider} | model: ${shortModels} | max_tokens: ${sample.maxTokens} | triage: ${sample.triageModel} | ${sample.taskCount} tasks | ${sample.repoCount} repos${leverSuffix}`;
   }
   return `SOURCE: fixture | ${sample.taskCount} tasks | ${sample.repoCount} repos`;
 }
@@ -78,11 +82,11 @@ export async function runBenchCli(
     }
     if (result.baseline && result.mia) {
       io.stdout('');
-      io.stdout('| mode | eventual pass | cost_to_completion | time_to_completion | first_attempt pass | first_attempt cost | escalations |');
-      io.stdout('|---|---|---|---|---|---|---|');
+      io.stdout('| mode | strict_pass | patched_pass (diag) | cost_to_completion | triage_cost | exec_cost | esc_cost | latency_excl_throttle | wall_clock | escalations | fallback_patches |');
+      io.stdout('|---|---|---|---|---|---|---|---|---|---|---|');
       for (const r of [result.baseline, result.mia]) {
         io.stdout(
-          `| ${r.mode} | ${r.eventualPassedCount}/${r.taskCount} (${r.eventualPassRate.toFixed(1)}%) | $${r.costToCompletionUsd.toFixed(4)} | ${(r.timeToCompletionMs / 1000).toFixed(1)}s | ${r.firstAttemptPassedCount}/${r.taskCount} (${r.firstAttemptPassRate.toFixed(1)}%) | $${r.firstAttemptUsd.toFixed(4)} | ${r.totalEscalations} |`,
+          `| ${r.mode} | ${r.strictPassedCount}/${r.taskCount} (${r.strictPassRate.toFixed(1)}%) | ${r.patchedPassedCount}/${r.taskCount} (${r.patchedPassRate.toFixed(1)}%) | $${r.costToCompletionUsd.toFixed(5)} | $${r.triageCostUsd.toFixed(5)} | $${r.executionCostUsd.toFixed(5)} | $${r.escalationCostUsd.toFixed(5)} | ${(r.latencyExclThrottleMs / 1000).toFixed(1)}s | ${(r.timeToCompletionMs / 1000).toFixed(1)}s | ${r.totalEscalations} | ${r.fallbackPatchCount} |`,
         );
       }
       const saved = result.baseline.costToCompletionUsd - result.mia.costToCompletionUsd;
@@ -90,17 +94,29 @@ export async function runBenchCli(
         result.baseline.costToCompletionUsd > 0
           ? (saved / result.baseline.costToCompletionUsd) * 100
           : 0;
-      const timeDelta = result.mia.timeToCompletionMs - result.baseline.timeToCompletionMs;
+      const miaExecAndEsc = result.mia.executionCostUsd + result.mia.escalationCostUsd;
+      const execOnlySaved = result.baseline.executionCostUsd - miaExecAndEsc;
+      const execOnlyPct =
+        result.baseline.executionCostUsd > 0
+          ? (execOnlySaved / result.baseline.executionCostUsd) * 100
+          : 0;
+      const triageShare =
+        result.mia.costToCompletionUsd > 0
+          ? (result.mia.triageCostUsd / result.mia.costToCompletionUsd) * 100
+          : 0;
       io.stdout(
-        `[MIA bench:delta] cost_to_completion saved=$${saved.toFixed(4)} (${pct.toFixed(1)}%) | time_delta=${timeDelta >= 0 ? '+' : ''}${(timeDelta / 1000).toFixed(1)}s vs baseline`,
+        `[MIA bench:delta] cost_to_completion_delta=$${saved.toFixed(5)} (${pct.toFixed(1)}%) | execution_only_savings=$${execOnlySaved.toFixed(5)} (${execOnlyPct.toFixed(1)}%) | triage_overhead_share=${triageShare.toFixed(1)}% (triage_model=${result.mia.triageModel})`,
+      );
+      io.stdout(
+        `[MIA bench:ratio-note] Bench triage:execution ratio is ~1:1; real agent usage is ~1:40 (evidenced by triage_calls=1 over 6 live turns). The bench therefore over-weights triage overhead.`,
       );
       if (result.mia.driver === 'live') {
         io.stdout('');
-        io.stdout('### Per-Task Latency & Tokens');
+        io.stdout('### Per-Task Latency & Tokens (excl. throttle wait)');
         for (const mt of result.mia.tasks) {
           const bt = result.baseline.tasks.find((b) => b.task_id === mt.task_id);
           const attempts = (result.mia.attemptsByTask[mt.task_id] ?? [])
-            .map((a) => `${a.tier}:${a.effort}(${a.tokIn}/${a.tokOut},${a.latencyMs}ms,${a.passed ? 'OK' : 'FAIL'})`)
+            .map((a) => `${a.tier}:${a.effort}(${a.tokIn}/${a.tokOut},${a.latencyMs}ms,wait=${a.throttleWaitMs}ms,${a.strictPassed ? 'STRICT_OK' : a.usedFallbackPatch ? 'PATCH_FB' : 'FAIL'})`)
             .join(' -> ');
           io.stdout(
             `${mt.task_id} | base=${bt ? `${bt.duration_ms}ms ${bt.tok_in}/${bt.tok_out} $${bt.cost_usd.toFixed(5)}` : 'n/a'} | mia=${mt.duration_ms}ms ${mt.tok_in}/${mt.tok_out} $${mt.cost_usd.toFixed(5)} esc=${mt.escalations} [${attempts}]`,

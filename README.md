@@ -19,25 +19,23 @@ MIA `v1.0.0` (Phase L3) is live-verified on **Groq** (`openai/gpt-oss-20b` and `
   - Live Anthropic / Claude Code traffic and live Aider / OpenCode UI runs.
   - Live Graphify plugin execution.
 
-## Measured Live Benchmark (Groq Only — L3 Cost-to-Completion)
+## Measured Live Benchmark (Groq Only — L4 Strict & Paced)
 
-`SOURCE: live | provider: Groq | model: gpt-oss-120b | 15 tasks | 2 repos | lever: reasoning_effort + context (single-model)`
+`SOURCE: live | provider: Groq | model: gpt-oss-120b | max_tokens: 8192 | triage: openai/gpt-oss-120b | 4 tasks | 1 repos | lever: reasoning_effort + context (single-model)`
 
-| mode | eventual pass | cost_to_completion | time_to_completion | first_attempt pass | first_attempt cost | escalations | fallback_patches |
-|---|---|---|---|---|---|---|---|
-| `baseline` (`reasoning_effort: high`) | 15/15 (100.0%) | `$0.0164` | `119.6s` | 15/15 (100.0%) | `$0.0164` | 0 | 15 |
-| `mia` (monotonic effort + escalation + context) | 13/15 (86.7%) | `$0.0148` | `179.6s` | 10/15 (66.7%) | `$0.0112` | 3 | 13 |
+| mode | strict_pass | patched_pass (diag) | cost_to_completion | triage_cost | exec_cost | esc_cost | latency_excl_throttle | wall_clock | escalations | fallback_patches |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `baseline` | 0/4 (0.0%) | 2/4 (50.0%) | `$0.00527` | `$0.00000` | `$0.00527` | `$0.00000` | `12.0s` | `145.0s` | 0 | 2 |
+| `mia` | 1/4 (25.0%) | 4/4 (100.0%) | `$0.00487` | `$0.00105` | `$0.00293` | `$0.00089` | `11.6s` | `126.5s` | 2 | 3 |
 
-**Result:** **Cheaper, slower, lower pass rate** on this run — MIA had `$0.0015` (`9.4%`) lower `cost_to_completion` than baseline, **but** took `+60.0s` longer (`179.6s` vs `119.6s`) and finished at `13/15 (86.7%)` eventual pass rate vs `15/15 (100.0%)` (`-13.3pp`). **We do not claim net savings at equal pass rate yet.**
+**No savings headline is claimed:** strict pass rates differ (`1/4` vs `0/4`), and quota capped this run at 4 tasks (`16 RPD` remaining on `openai/gpt-oss-120b`).
+- **Diagnostic (L4 Step A):** Confirmed **H1** (token exhaustion in L3 at `max_tokens: 1536`, not prompt format). At `max_tokens: 16384`, `gpt-oss-120b` emitted a clean `=== FILE: src/auth.ts ===` block (`completion_tokens=3999`, `reasoning_tokens=3439`).
+- **Strict vs patched:** Only unpatched, format-valid, verified outputs count toward `strict_pass`. `auth-02` (`big` tier with repo context) was the sole strict pass.
+- **Cost split & ratio note:** On this run `triage_overhead_share` was `21.6%` (`triage_model=openai/gpt-oss-120b`) because the bench `triage:execution` ratio is `~1:1`. Real agent usage is `~1:40` (evidenced by `triage_calls=1` over 6 live turns).
+- **Latency finding:** Per-task upstream latency excluding throttle wait was slightly faster for `mia` (`11.6s` vs `12.0s`); under Groq free-tier TPM pacing (`6,000 TPM`), both arms spent ~2 minutes waiting on the rate limit (`126.5s` vs `145.0s`).
+- **Known L4 harness caveat:** Two failed baseline tasks (`auth-02`, `auth-03`) recorded `$0.00000` because `verify()` threw before cost accounting ran, so baseline's actual cost was higher than `$0.00527`.
 
-Important caveats on method:
-- **Fallback patches (`15/15` on `baseline`):** At `reasoning_effort: high` and `max_tokens: 1536`, `baseline` spent all tokens reasoning before emitting `=== FILE: ... ===` blocks, so the harness applied `fallbackTask.applyPatch()` on all 15 baseline tasks (making baseline pass artificially). `mia` emitted real patches more often (13 fallback patches across 18 attempts), which were graded directly by `task.verify()`.
-- **Escalation exercised:** `auth-10`, `bill-02`, and `bill-05` failed attempt 1 (`medium:medium`) and escalated `+1` tier to `big:high` + repo context; all 3 passed on attempt 2 (`10/15` -> `13/15`).
-- **Slowdown source diagnosed:** Before Groq's `8,000 TPM` free-tier bucket emptied (`auth-01`–`auth-04`), `mia` was `1.3x–2.3x` faster per task (`1.3–2.1s` vs `2.7–2.9s`). After the TPM bucket depleted, throttling plus the 3 escalation retries drove `mia` to `179.6s` vs `119.6s`.
-- **Single-model lever:** Both modes ran on `openai/gpt-oss-120b` (`gpt-oss-20b` was near its `100 RPD` cap), so cost differences reflect `reasoning_effort` and context tokens only.
-- **Why `mode: shadow` stays default:** The earlier v1.0.0 first-attempt-only number is retired. Only `cost_to_completion` at equal eventual pass rate should be treated as a headline savings claim.
-
-See [L3_EVIDENCE.md](L3_EVIDENCE.md) for the full per-task latency, token, and attempt breakdown.
+See [L4_EVIDENCE.md](L4_EVIDENCE.md) for full raw output and per-task breakdowns.
 
 ## Quickstart
 
