@@ -1,7 +1,9 @@
 # MIA Implementation & Verification Status
 
+**Live verification headline (`v1.0.0-measured`):** `186` local tests passing, `14/14` gate checks, live Groq OpenAI 6-turn byte fidelity (`triage_calls=1`, I9 `6/6`, exact token reconciliation), `88/88` I5 redactor calls with zero leakage, and an honest equal-pass negative result (`+16.3%` cost, `+21.0%` latency with context on `big`/`biggest` only; see `CLOSE_EVIDENCE.md`). Follow-up Part 1 `--context-all-tiers` run recorded in `FINAL_EVIDENCE.md`.
+
 P0.5 repo gate: PASS — see `GATE_EVIDENCE.md`
-Release: `v1.0.0-final` (closed; definitive context experiment verified on Groq) — see `FINAL_EVIDENCE.md`
+Release: `v1.0.0-measured` / `v1.0.0-final` — packaged with brand assets, Mermaid docs, OSS templates, and GitHub Pages site.
 
 | Module | Path | Implemented | Verified | Gate Passed | Notes |
 |---|---|---|---|---|---|
