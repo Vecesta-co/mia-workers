@@ -53,9 +53,12 @@ function formatProvenanceBanner(result: BenchRunnerOutput): string {
       modelsUsed.length === 1
         ? ` | lever: reasoning_effort + context (single-model)`
         : '';
-    return `SOURCE: live | provider: ${provider} | model: ${shortModels} | max_tokens: ${sample.maxTokens} | triage: ${sample.triageModel} | ${sample.taskCount} tasks | ${sample.repoCount} repos${leverSuffix}`;
+    const triageInflationNote = sample.triageModel.includes('120b')
+      ? ' (note: triage on 120b INFLATES mia cost vs 20b — savings estimate is conservative)'
+      : '';
+    return `SOURCE: live | provider: ${provider} | model: ${shortModels} | context: baseline=full, mia=tier | max_tokens: ${sample.maxTokens} | triage: ${sample.triageModel}${triageInflationNote} | ${sample.taskCount} tasks | ${sample.repoCount} repos${leverSuffix}`;
   }
-  return `SOURCE: fixture | max_tokens: ${sample.maxTokens} | ${sample.taskCount} tasks | ${sample.repoCount} repos`;
+  return `SOURCE: fixture | context: baseline=full, mia=tier | max_tokens: ${sample.maxTokens} | ${sample.taskCount} tasks | ${sample.repoCount} repos`;
 }
 
 export async function runBenchCli(

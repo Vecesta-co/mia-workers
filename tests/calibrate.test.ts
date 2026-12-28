@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TIERS } from '../src/canonical/types.js';
 import { loadReviewedDataset, runCalibrateCli } from '../src/cli/calibrate.js';
 
@@ -111,5 +111,103 @@ describe('L2 Calibration Harness & Draft Dataset Gate', () => {
     expect(stdout.join('\n')).toContain('Override-Fired Subset');
     expect(stdout.join('\n')).toContain('Model-Judged Subset');
     expect(fs.existsSync(output)).toBe(true);
+  });
+
+  it('persists JSONL checkpoints per item in finally and --resume skips completed items', async () => {
+    const tmp = makeTmp();
+    const input = path.join(tmp, 'labels.reviewed.json');
+    const output = path.join(tmp, 'results.json');
+    const jsonl = path.join(tmp, 'results.jsonl');
+    fs.writeFileSync(
+      input,
+      JSON.stringify({
+        reviewed_by: 'pm-test',
+        reviewed_at: '2026-12-28T10:00:00Z',
+        items: [
+          { id: 'c1', split: 'dev', prompt: 'Fix typo', expected_tier: 'smallest', rationale: 'tiny', risk_flags: [], needs_repo_context: false },
+          { id: 'c2', split: 'dev', prompt: 'Add JWT auth', expected_tier: 'big', rationale: 'auth', risk_flags: ['auth'], needs_repo_context: true },
+          { id: 'c3', split: 'dev', prompt: 'Rename variable', expected_tier: 'smallest', rationale: 'tiny', risk_flags: [], needs_repo_context: false },
+        ],
+      }),
+    );
+
+    const makeOk = (isAuth: boolean) =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  elaboration: isAuth ? 'Auth' : 'Tiny',
+                  scores: isAuth
+                    ? { scope: 3, novelty: 3, reasoning_depth: 3, risk: 4, ambiguity: 1, context_dependency: 3 }
+                    : { scope: 0, novelty: 0, reasoning_depth: 0, risk: 0, ambiguity: 0, context_dependency: 0 },
+                  risk_flags: isAuth ? ['auth'] : [],
+                  confidence: 0.95,
+                  needs_repo_context: isAuth,
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+
+    // Run 1: fail mid-item on c2 (simulating sudden abort after c1 persisted)
+    let callsRun1 = 0;
+    const origAppend = fs.appendFileSync;
+    const mockAppend: typeof fs.appendFileSync = (p, data, enc) => {
+      origAppend(p, data, enc);
+      if (String(data).includes('"id":"c1"')) {
+        throw new Error('simulated crash after c1');
+      }
+    };
+    const spy = vi.spyOn(fs, 'appendFileSync').mockImplementation(mockAppend);
+    try {
+      await expect(
+        runCalibrateCli(
+          {
+            input,
+            output,
+            jsonlPath: jsonl,
+            delayMs: 0,
+            fetchFn: async (_url, init) => {
+              callsRun1 += 1;
+              return makeOk(String(init?.body ?? '').toLowerCase().includes('jwt'));
+            },
+          },
+          { stdout: () => {}, stderr: () => {} },
+        ),
+      ).rejects.toThrow('simulated crash after c1');
+    } finally {
+      spy.mockRestore();
+    }
+
+    // c1 MUST survive on disk in JSONL even though the run crashed in finally
+    expect(callsRun1).toBe(1);
+    const savedLines = fs.readFileSync(jsonl, 'utf8').trim().split('\n');
+    expect(savedLines).toHaveLength(1);
+    expect(JSON.parse(savedLines[0]).id).toBe('c1');
+
+    // Run 2: --resume skips c1 and completes c2 + c3 only (2 fetch calls)
+    let callsRun2 = 0;
+    const code2 = await runCalibrateCli(
+      {
+        input,
+        output,
+        jsonlPath: jsonl,
+        resume: true,
+        delayMs: 0,
+        fetchFn: async (_url, init) => {
+          callsRun2 += 1;
+          return makeOk(String(init?.body ?? '').toLowerCase().includes('jwt'));
+        },
+      },
+      { stdout: () => {}, stderr: () => {} },
+    );
+    expect(code2).toBe(0);
+    expect(callsRun2).toBe(2);
+    const finalJson = JSON.parse(fs.readFileSync(output, 'utf8')) as { results: Array<{ id: string }> };
+    expect(finalJson.results.map((r) => r.id)).toEqual(['c1', 'c2', 'c3']);
   });
 });

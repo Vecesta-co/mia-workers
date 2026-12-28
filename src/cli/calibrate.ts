@@ -69,6 +69,8 @@ export interface CalibrationSummary {
 export interface CalibrateCliOptions {
   input?: string;
   output?: string;
+  jsonlPath?: string;
+  resume?: boolean;
   model?: string;
   split?: 'all' | 'dev' | 'holdout';
   delayMs?: number;
@@ -76,6 +78,27 @@ export interface CalibrateCliOptions {
   fallbackTier?: Tier;
   fetchFn?: typeof fetch;
   apiKey?: string;
+}
+
+export function loadJsonlCheckpoints(jsonlPath: string): Map<string, CalibrationResultRow> {
+  const map = new Map<string, CalibrationResultRow>();
+  if (!fs.existsSync(jsonlPath)) {
+    return map;
+  }
+  const lines = fs.readFileSync(jsonlPath, 'utf8').split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const row = JSON.parse(trimmed) as CalibrationResultRow;
+      if (row && typeof row.id === 'string') {
+        map.set(row.id, row);
+      }
+    } catch {
+      // Skip torn/corrupt trailing line safely
+    }
+  }
+  return map;
 }
 
 function emptyConfusion(): Record<Tier, Record<Tier, number>> {
@@ -187,6 +210,11 @@ export async function runCalibrateCli(
 ): Promise<number> {
   const inputPath = options.input ?? 'calibration/labels.reviewed.json';
   const outputPath = options.output ?? 'calibration/results.json';
+  const resolvedOut = path.resolve(outputPath);
+  const resolvedJsonl = path.resolve(
+    options.jsonlPath ?? outputPath.replace(/\.json$/i, '.jsonl'),
+  );
+  const resume = Boolean(options.resume);
   const model = options.model ?? 'openai/gpt-oss-20b';
   const split = options.split ?? 'all';
   const delayMs = options.delayMs ?? 250;
@@ -230,122 +258,163 @@ export async function runCalibrateCli(
     { cooldown429Ms: 1_000 },
   );
 
+  fs.mkdirSync(path.dirname(resolvedJsonl), { recursive: true });
+  const existingCheckpoints = resume
+    ? loadJsonlCheckpoints(resolvedJsonl)
+    : new Map<string, CalibrationResultRow>();
+  if (!resume && fs.existsSync(resolvedJsonl)) {
+    fs.writeFileSync(resolvedJsonl, '', 'utf8');
+  }
+
   const results: CalibrationResultRow[] = [];
   const baseFetch = options.fetchFn ?? globalThis.fetch;
 
   for (let idx = 0; idx < items.length; idx += 1) {
     const item = items[idx];
-    let redactionOk = true;
-    let lastStatus = 0;
-    let lastRetryAfterMs = 0;
-
-    const inspectingFetch: typeof fetch = async (url, init) => {
-      const bodyStr = String(init?.body ?? '');
-      try {
-        assertNoSecretsOrRawCode(bodyStr, []);
-      } catch {
-        redactionOk = false;
-      }
-      const res = await baseFetch(url, init);
-      lastStatus = res.status;
-      if (res.status === 429) {
-        const ra = res.headers.get('retry-after');
-        const parsed = ra ? Number(ra) : Number.NaN;
-        lastRetryAfterMs =
-          Number.isFinite(parsed) && parsed > 0
-            ? Math.min(Math.ceil(parsed * 1000) + 1000, 65_000)
-            : 15_000;
-      }
-      return res;
-    };
-
-    const req: MiaRequest = {
-      format: 'anthropic',
-      model: 'claude-sonnet-4-20250514',
-      messages: [{ role: 'user', content: item.prompt }],
-      tools: [],
-      stream: false,
-      thinking: { budget: 0 },
-      meta: { clientId: 'mia-calibrate' },
-    };
-
-    let t0 = performance.now();
-    let triageRes = await scoreTriage(req, {
-      keypool,
-      fallbackTier,
-      timeoutMs,
-      fetchFn: inspectingFetch,
-    });
-    let latencyMs = Math.round(performance.now() - t0);
-    if (
-      !options.fetchFn &&
-      (lastStatus === 429 ||
-        triageRes.reason === 'retry_keys_exhausted' ||
-        triageRes.reason === 'all_keys_down')
-    ) {
-      for (let retry = 0; retry < 3; retry += 1) {
-        const waitMs = lastRetryAfterMs > 0 ? lastRetryAfterMs : 15_000;
-        lastStatus = 0;
-        lastRetryAfterMs = 0;
-        await new Promise((r) => setTimeout(r, waitMs));
-        t0 = performance.now();
-        triageRes = await scoreTriage(req, {
-          keypool,
-          fallbackTier,
-          timeoutMs,
-          fetchFn: inspectingFetch,
-        });
-        latencyMs = Math.round(performance.now() - t0);
-        if (
-          lastStatus !== 429 &&
-          triageRes.reason !== 'retry_keys_exhausted' &&
-          triageRes.reason !== 'all_keys_down'
-        ) {
-          break;
-        }
-      }
+    const cached = existingCheckpoints.get(item.id);
+    if (cached) {
+      results.push(cached);
+      continue;
     }
 
-    const resolvedTier = triageRes.dimensions
-      ? resolve(
-          triageRes.dimensions.scores,
-          triageRes.dimensions.risk_flags,
-          triageRes.dimensions.confidence,
-          triageRes.dimensions.needs_repo_context,
-        )
-      : (triageRes.tier ?? fallbackTier);
+    let rowToPersist: CalibrationResultRow | null = null;
+    try {
+      let redactionOk = true;
+      let lastStatus = 0;
+      let lastRetryAfterMs = 0;
 
-    const CRITICAL_FLAGS = new Set(['auth', 'payments', 'migration', 'destructive']);
-    const gotFlags = triageRes.dimensions?.risk_flags ?? [];
-    const overrideFired =
-      Boolean(triageRes.dimensions) &&
-      (gotFlags.some((f) => CRITICAL_FLAGS.has(f.trim().toLowerCase())) ||
-        triageRes.dimensions!.needs_repo_context ||
-        triageRes.dimensions!.confidence < 0.65);
+      const inspectingFetch: typeof fetch = async (url, init) => {
+        const bodyStr = String(init?.body ?? '');
+        try {
+          assertNoSecretsOrRawCode(bodyStr, []);
+        } catch {
+          redactionOk = false;
+        }
+        const res = await baseFetch(url, init);
+        lastStatus = res.status;
+        if (res.status === 429) {
+          const ra = res.headers.get('retry-after');
+          const parsed = ra ? Number(ra) : Number.NaN;
+          lastRetryAfterMs =
+            Number.isFinite(parsed) && parsed > 0
+              ? Math.min(Math.ceil(parsed * 1000) + 1000, 65_000)
+              : 15_000;
+        }
+        return res;
+      };
 
-    const expIdx = TIERS.indexOf(item.expected_tier);
-    const gotIdx = TIERS.indexOf(resolvedTier);
-    const isBorderline = Boolean(item.borderline);
-    const accepted = isBorderline ? Math.abs(expIdx - gotIdx) <= 1 : expIdx === gotIdx;
+      const req: MiaRequest = {
+        format: 'anthropic',
+        model: 'claude-sonnet-4-20250514',
+        messages: [{ role: 'user', content: item.prompt }],
+        tools: [],
+        stream: false,
+        thinking: { budget: 0 },
+        meta: { clientId: 'mia-calibrate' },
+      };
 
-    results.push({
-      id: item.id,
-      split: item.split,
-      expected_tier: item.expected_tier,
-      resolved_tier: resolvedTier,
-      borderline: isBorderline,
-      override_expected: Boolean(item.override_expected),
-      override_fired: overrideFired,
-      accepted,
-      used_fallback: triageRes.usedFallback,
-      fallback_reason: triageRes.reason,
-      latency_ms: latencyMs,
-      scores: triageRes.dimensions?.scores ?? null,
-      confidence: triageRes.dimensions?.confidence ?? null,
-      risk_flags: gotFlags,
-      needs_repo_context: triageRes.dimensions?.needs_repo_context ?? false,
-      redaction_ok: redactionOk,
-    });
+      let t0 = performance.now();
+      let triageRes = await scoreTriage(req, {
+        keypool,
+        fallbackTier,
+        timeoutMs,
+        fetchFn: inspectingFetch,
+      });
+      let latencyMs = Math.round(performance.now() - t0);
+      if (
+        !options.fetchFn &&
+        (lastStatus === 429 ||
+          triageRes.reason === 'retry_keys_exhausted' ||
+          triageRes.reason === 'all_keys_down')
+      ) {
+        for (let retry = 0; retry < 3; retry += 1) {
+          const waitMs = lastRetryAfterMs > 0 ? lastRetryAfterMs : 15_000;
+          lastStatus = 0;
+          lastRetryAfterMs = 0;
+          await new Promise((r) => setTimeout(r, waitMs));
+          t0 = performance.now();
+          triageRes = await scoreTriage(req, {
+            keypool,
+            fallbackTier,
+            timeoutMs,
+            fetchFn: inspectingFetch,
+          });
+          latencyMs = Math.round(performance.now() - t0);
+          if (
+            lastStatus !== 429 &&
+            triageRes.reason !== 'retry_keys_exhausted' &&
+            triageRes.reason !== 'all_keys_down'
+          ) {
+            break;
+          }
+        }
+      }
+
+      const resolvedTier = triageRes.dimensions
+        ? resolve(
+            triageRes.dimensions.scores,
+            triageRes.dimensions.risk_flags,
+            triageRes.dimensions.confidence,
+            triageRes.dimensions.needs_repo_context,
+          )
+        : (triageRes.tier ?? fallbackTier);
+
+      const CRITICAL_FLAGS = new Set(['auth', 'payments', 'migration', 'destructive']);
+      const gotFlags = triageRes.dimensions?.risk_flags ?? [];
+      const overrideFired =
+        Boolean(triageRes.dimensions) &&
+        (gotFlags.some((f) => CRITICAL_FLAGS.has(f.trim().toLowerCase())) ||
+          triageRes.dimensions!.needs_repo_context ||
+          triageRes.dimensions!.confidence < 0.65);
+
+      const expIdx = TIERS.indexOf(item.expected_tier);
+      const gotIdx = TIERS.indexOf(resolvedTier);
+      const isBorderline = Boolean(item.borderline);
+      const accepted = isBorderline ? Math.abs(expIdx - gotIdx) <= 1 : expIdx === gotIdx;
+
+      rowToPersist = {
+        id: item.id,
+        split: item.split,
+        expected_tier: item.expected_tier,
+        resolved_tier: resolvedTier,
+        borderline: isBorderline,
+        override_expected: Boolean(item.override_expected),
+        override_fired: overrideFired,
+        accepted,
+        used_fallback: triageRes.usedFallback,
+        fallback_reason: triageRes.reason,
+        latency_ms: latencyMs,
+        scores: triageRes.dimensions?.scores ?? null,
+        confidence: triageRes.dimensions?.confidence ?? null,
+        risk_flags: gotFlags,
+        needs_repo_context: triageRes.dimensions?.needs_repo_context ?? false,
+        redaction_ok: redactionOk,
+      };
+    } catch (err) {
+      rowToPersist = {
+        id: item.id,
+        split: item.split,
+        expected_tier: item.expected_tier,
+        resolved_tier: fallbackTier,
+        borderline: Boolean(item.borderline),
+        override_expected: Boolean(item.override_expected),
+        override_fired: false,
+        accepted: false,
+        used_fallback: true,
+        fallback_reason: `error:${err instanceof Error ? err.name : 'unknown'}`,
+        latency_ms: 0,
+        scores: null,
+        confidence: null,
+        risk_flags: [],
+        needs_repo_context: false,
+        redaction_ok: false,
+      };
+    } finally {
+      if (rowToPersist) {
+        fs.appendFileSync(resolvedJsonl, JSON.stringify(rowToPersist) + '\n', 'utf8');
+        results.push(rowToPersist);
+      }
+    }
 
     if (idx < items.length - 1 && delayMs > 0) {
       await new Promise((r) => setTimeout(r, delayMs));
@@ -415,7 +484,6 @@ export async function runCalibrateCli(
     confusion,
   };
 
-  const resolvedOut = path.resolve(outputPath);
   fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
   fs.writeFileSync(
     resolvedOut,

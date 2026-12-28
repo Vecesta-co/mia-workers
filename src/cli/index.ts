@@ -381,6 +381,11 @@ export async function runCli(
             type: 'boolean',
             default: true,
             description: 'Execute live triage calls against Groq',
+          })
+          .option('resume', {
+            type: 'boolean',
+            default: false,
+            description: 'Resume from existing JSONL checkpoint file',
           }),
       async (args) => {
         handledCommand = true;
@@ -391,6 +396,7 @@ export async function runCli(
             model: String(args.model),
             split: args.split as 'all' | 'dev' | 'holdout',
             delayMs: Number(args.delayMs),
+            resume: Boolean(args.resume),
           },
           io,
         );

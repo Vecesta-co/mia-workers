@@ -462,6 +462,14 @@ export function gradeBenchAttempt(params: {
   };
 }
 
+const FORMAT_INSTRUCTION = [
+  'Return ONLY file updates using this exact format (no prose before or after):',
+  '=== FILE: relative/path.ts ===',
+  '```ts',
+  '<complete updated file contents>',
+  '```',
+].join('\n');
+
 function applyLivePatchFromResponse(
   workspaceDir: string,
   responseText: string,
@@ -566,16 +574,14 @@ async function runSingleMode(
 
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), `mia-bench-${mode}-`));
 
-  // Pre-materialize & index each repo for MIA's big/biggest context path
+  // Pre-materialize & index each repo for BOTH baseline and MIA (context parity)
   const repoContextProviders = new Map<string, BuiltinContextProvider>();
-  if (mode === 'mia') {
-    for (const [repoId, repoSpec] of Object.entries(BENCH_REPOS)) {
-      const repoIndexDir = path.join(tempRoot, `index-${repoId}`);
-      materializeRepo(repoSpec, repoIndexDir);
-      const ctx = new BuiltinContextProvider();
-      await ctx.index(repoIndexDir);
-      repoContextProviders.set(repoId, ctx);
-    }
+  for (const [repoId, repoSpec] of Object.entries(BENCH_REPOS)) {
+    const repoIndexDir = path.join(tempRoot, `index-${repoId}`);
+    materializeRepo(repoSpec, repoIndexDir);
+    const ctx = new BuiltinContextProvider();
+    await ctx.index(repoIndexDir);
+    repoContextProviders.set(repoId, ctx);
   }
 
   const sessionStore = new SessionStore();
@@ -648,17 +654,37 @@ async function runSingleMode(
           let finishReason = 'fixture';
           let reasoningTokens = 0;
           if (driver === 'live') {
+            const contextProvider = repoContextProviders.get(task.repo);
+            let baselineSystem: string | undefined = `Repo: ${task.repo}`;
+            if (contextProvider) {
+              try {
+                const wrapped = await buildContextForTier(
+                  'biggest',
+                  contextProvider,
+                  task.elaboration,
+                  Math.min(config.tiers.biggest.context_cap, 2048),
+                );
+                if (wrapped?.wrappedText) {
+                  baselineSystem = `${baselineSystem}\n\n${wrapped.wrappedText}`;
+                }
+              } catch {
+                // Fail-open on context lookup (I1/I10)
+              }
+            }
+            const basePrompt = `${task.prompt}\n\n${FORMAT_INSTRUCTION}`;
             waitMs = await pacer.waitForBudget(2500);
             const liveRes = shouldUseOpenAiLive(frontierModel)
               ? await callLiveOpenAiCompatible({
                   model: frontierModel,
-                  prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
+                  system: baselineSystem,
+                  prompt: basePrompt,
                   maxTokens,
                   reasoningEffort: 'high',
                 })
               : await callLiveAnthropic({
                   model: frontierModel,
-                  prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
+                  system: baselineSystem,
+                  prompt: basePrompt,
                   maxTokens,
                 });
             pacer.record(liveRes.usage.input + liveRes.usage.output);
@@ -823,14 +849,14 @@ async function runSingleMode(
                   ? await callLiveOpenAiCompatible({
                       model: execReq.model,
                       system: execReq.system,
-                      prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
+                      prompt: `${task.prompt}\n\n${FORMAT_INSTRUCTION}`,
                       maxTokens,
                       reasoningEffort: eff,
                     })
                   : await callLiveAnthropic({
                       model: execReq.model,
                       system: execReq.system,
-                      prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
+                      prompt: `${task.prompt}\n\n${FORMAT_INSTRUCTION}`,
                       maxTokens,
                       thinkingConfig: execReq.thinking_config,
                     });
@@ -1065,7 +1091,7 @@ async function runSingleMode(
                     // Fail-open on context lookup (I1/I10)
                   }
                 }
-                const escPrompt = `${task.prompt}\n\nPrevious attempt failed verification with:\n${lastErr ?? 'unknown error'}\n\nFix the issue and return file updates as === FILE: path === blocks.`;
+                const escPrompt = `${task.prompt}\n\nPrevious attempt failed verification with:\n${lastErr ?? 'unknown error'}\n\nFix the issue.\n\n${FORMAT_INSTRUCTION}`;
                 const escWaitMs = await pacer.waitForBudget(2500);
                 const liveRes = shouldUseOpenAiLive(escModel)
                   ? await callLiveOpenAiCompatible({
