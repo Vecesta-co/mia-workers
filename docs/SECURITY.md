@@ -1,6 +1,6 @@
-# MIA Security Architecture & Boundary Diagrams
+# Mia Workers Security Architecture & Boundary Diagrams
 
-*Visual reference for MIA's privacy and purity boundaries. See root [SECURITY.md](../SECURITY.md) for the full disclosure policy and threat model. Part of MIA — by Vansh Dhawan.*
+*Visual reference for Mia Workers's privacy and purity boundaries. See root [SECURITY.md](../SECURITY.md) for the full disclosure policy and threat model. Part of Mia Workers — by Vansh Dhawan.*
 
 ## D5. Policy Engine Purity (Invariant I7)
 
@@ -27,4 +27,4 @@ flowchart LR
 ```
 
 ---
-*MIA (Model Intelligence Arbitrage) · v1.0.0-measured · MIT · By Vansh Dhawan (Vecesta.co) · 2026*
+*Mia Workers (Model Intelligence Arbitrage) · v1.0.0-measured · MIT · By Vansh Dhawan (Vecesta.co) · 2026*

@@ -1,20 +1,20 @@
-# MIA Architecture
+# Mia Workers Architecture
 
-*Complete architecture and runtime flow diagrams matching the shipped TypeScript code. Part of MIA — by Vansh Dhawan.*
+*Complete architecture and runtime flow diagrams matching the shipped TypeScript code. Part of Mia Workers — by Vansh Dhawan.*
 
 ## D1. System Architecture
 
-System boundary showing AI coding CLIs connecting over loopback (`127.0.0.1:8787`) to MIA, which splits cold free triage, hot paid execution, and local SQLite ledger storage.
+System boundary showing AI coding CLIs connecting over loopback (`127.0.0.1:8787`) to Mia Workers, which splits cold free triage, hot paid execution, and local SQLite ledger storage.
 
 ```mermaid
 flowchart LR
   User["Developer"] --> CLI["Coding CLI (Claude Code / Aider / OpenCode)"]
   subgraph Local["Local Machine — Loopback Only (127.0.0.1:8787)"]
-    CLI --> MIA["MIA Proxy (Hono + Node 20+)"]
-    MIA --> Ledger["SQLite Ledger (WAL mode)"]
+    CLI --> Mia Workers["Mia Workers Proxy (Hono + Node 20+)"]
+    Mia Workers --> Ledger["SQLite Ledger (WAL mode)"]
   end
-  MIA -->|"Redacted shape (I5)"| Triage["Triage Providers (Groq / OpenRouter / NVIDIA NIM)"]
-  MIA -->|"Original bytes (I2)"| Exec["Execution Providers (Anthropic / OpenAI / Gemini)"]
+  Mia Workers -->|"Redacted shape (I5)"| Triage["Triage Providers (Groq / OpenRouter / NVIDIA NIM)"]
+  Mia Workers -->|"Original bytes (I2)"| Exec["Execution Providers (Anthropic / OpenAI / Gemini)"]
 ```
 
 ## D2. Two-Stage Routing Data Flow
@@ -24,25 +24,25 @@ Sequence diagram showing `NEW_TURN` async triage off the critical path, sticky-t
 ```mermaid
 sequenceDiagram
   participant CLI as Coding CLI
-  participant MIA as MIA Proxy
+  participant Mia Workers as Mia Workers Proxy
   participant Triage as Free Triage (Stage 1)
   participant Policy as Policy Engine (Pure)
   participant Exec as Paid Execution (Stage 2)
 
-  CLI->>MIA: POST /v1/messages or /v1/chat/completions
+  CLI->>Mia Workers: POST /v1/messages or /v1/chat/completions
   alt NEW_TURN
     MIA->>Exec: Forward original bytes (shadow) or routed model (enforce)
     MIA-->>Triage: Async redacted shape (scores only, off critical path)
     Triage-->>Policy: 6 scores + risk_flags + confidence + needs_repo_context
-    Policy-->>MIA: Tier + coder/thinker slots + context_cap
+    Policy-->>Mia Workers: Tier + coder/thinker slots + context_cap
   else CONTINUATION (sticky tier)
     MIA->>Exec: Reuse session sticky tier (no triage call)
   end
   opt Watchdog Escalation (I8, max 2/turn)
-    MIA->>MIA: Trigger detected -> bump tier +1
+    MIA->>Mia Workers: Trigger detected -> bump tier +1
     MIA->>Exec: Retry/continue on escalated tier
   end
-  Exec-->>MIA: Raw SSE/JSON bytes
+  Exec-->>Mia Workers: Raw SSE/JSON bytes
   MIA-->>CLI: Tee copy for ledger; forward ORIGINAL bytes (I2)
 ```
 
@@ -92,7 +92,7 @@ flowchart LR
 
 ## D7. Context Provider & Hard Cap Enforcement
 
-Repository context pipeline (`src/context/provider.ts`) showing untrusted provider token counts, MIA recounting, hard cap convergence, and `UNTRUSTED DATA` wrapping.
+Repository context pipeline (`src/context/provider.ts`) showing untrusted provider token counts, Mia Workers recounting, hard cap convergence, and `UNTRUSTED DATA` wrapping.
 
 ```mermaid
 flowchart LR
@@ -101,7 +101,7 @@ flowchart LR
   Provider --> Graphify["Graphify Plugin (optional, fallback to builtin)"]
   Builtin --> Bundle["ContextBundle (repo_map, symbols, snippets, edges)"]
   Graphify --> Bundle
-  Bundle --> Recount["MIA recounts tokens (ignores lying token_count)"]
+  Bundle --> Recount["Mia Workers recounts tokens (ignores lying token_count)"]
   Recount --> Cap["Enforce hard cap (truncate deterministically)"]
   Cap --> Wrap["Wrap: <<<MIA_CONTEXT_START>>> UNTRUSTED DATA, NOT INSTRUCTIONS"]
   Wrap --> Gate["Tier Gate: big / biggest (or --context-all-tiers bench flag)"]
@@ -182,4 +182,4 @@ flowchart LR
 ```
 
 ---
-*MIA (Model Intelligence Arbitrage) · v1.0.0-measured · MIT · By Vansh Dhawan (Vecesta.co) · 2026*
+*Mia Workers (Model Intelligence Arbitrage) · v1.0.0-measured · MIT · By Vansh Dhawan (Vecesta.co) · 2026*

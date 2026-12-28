@@ -1,12 +1,16 @@
 {
   "name": "mia-router",
   "version": "1.0.0",
-  "description": "Local routing proxy between AI coding CLIs and LLM providers: free Stage 1 complexity scoring, pure Stage 2 policy routing, and byte-faithful passthrough.",
+  "description": "Mia Workers — Local routing proxy between AI coding CLIs and LLM providers: free Stage 1 complexity scoring, pure Stage 2 policy routing, and byte-faithful passthrough.",
   "license": "MIT",
   "author": "Vansh Dhawan <vecesta.co@gmail.com>",
   "repository": {
     "type": "git",
-    "url": "https://github.com/mia-router/mia.git"
+    "url": "https://github.com/Vecesta-co/mia-workers.git"
+  },
+  "homepage": "https://Vecesta-co.github.io/mia-workers/",
+  "bugs": {
+    "url": "https://github.com/Vecesta-co/mia-workers/issues"
   },
   "keywords": [
     "llm",

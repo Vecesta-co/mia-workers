@@ -42,4 +42,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - See [STATUS.md](STATUS.md), [CLOSE_EVIDENCE.md](CLOSE_EVIDENCE.md), and [FINAL_EVIDENCE.md](FINAL_EVIDENCE.md) for the complete list (Anthropic path fixture-only, live Graphify unconnected, builtin context is regex/BM25 not tree-sitter, watchdog coverage varies by client, cross-protocol out of scope, single-model Groq sample `n=6`, calibration `60.0%` model-judged exact on `n=50`).
 
 ---
-*Part of MIA — by Vansh Dhawan (Vecesta.co)*
+*Part of Mia Workers — by Vansh Dhawan (Vecesta.co)*

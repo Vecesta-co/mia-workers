@@ -3,20 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MIA — Model Intelligence Arbitrage</title>
+  <title>Mia Workers — Model Intelligence Arbitrage</title>
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="hero">
     <div class="container">
-      <img src="assets/banner.svg" alt="MIA — Model Intelligence Arbitrage" class="hero-banner" />
+      <img src="assets/banner.svg" alt="Mia Workers — Model Intelligence Arbitrage" class="hero-banner" />
       <div class="hero-text">
-        <h1>MIA — Model Intelligence Arbitrage</h1>
+        <h1>Mia Workers — Model Intelligence Arbitrage</h1>
         <p class="subtitle">The right model for the right task. Measured honestly.</p>
         <div class="cta-row">
-          <a class="btn btn-primary" href="#quickstart">Install from npm (npx mia-router)</a>
-          <a class="btn btn-secondary" href="https://github.com/Vecesta-co/mia-router">View on GitHub</a>
+          <a class="btn btn-primary" href="#quickstart">npx mia-router</a>
+          <a class="btn btn-secondary" href="https://github.com/Vecesta-co/mia-workers">View on GitHub</a>
         </div>
       </div>
     </div>
@@ -25,9 +25,9 @@
   <main>
     <section id="what">
       <div class="container">
-        <h2>What is MIA?</h2>
+        <h2>What is Mia Workers?</h2>
         <p class="lead">
-          MIA is a local routing proxy (<code>127.0.0.1:8787</code>) that sits between AI coding CLIs and LLM providers.
+          Mia Workers is a local routing proxy (<code>127.0.0.1:8787</code>) that sits between AI coding CLIs and LLM providers.
           It scores new tasks using free triage models, picks a size-matched execution tier with a pure zero-I/O policy engine,
           and tracks every token and dollar in local SQLite—with no telemetry and no browser app required.
         </p>
@@ -66,7 +66,7 @@
         <div class="result-box">
           <p style="margin:0 0 10px;">
             <strong>Measured negative (<code>v1.0.0-measured</code>, Groq <code>gpt-oss-120b</code>, <code>n=6</code>, 1 repo):</strong>
-            MIA was <strong>16.3% more expensive</strong> (<code>$0.03604</code> vs <code>$0.03098</code>) and
+            Mia Workers was <strong>16.3% more expensive</strong> (<code>$0.03604</code> vs <code>$0.03098</code>) and
             <strong>21.0% slower</strong> (<code>42.5s</code> vs <code>35.1s</code> excl. throttle) at equal strict pass rate (<code>5/6 = 83.3%</code>).
             Routing cut initial execution cost <strong>70.4%</strong>, but 5 escalations (<code>$0.02582</code>) exceeded the upfront reduction.
           </p>
@@ -129,7 +129,7 @@
       <div class="container">
         <h2>How It Works</h2>
         <p class="lead">Loopback-only proxy separating redacted free triage (cold path) from byte-faithful paid execution (hot path).</p>
-        <svg class="arch-svg" viewBox="0 0 920 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="MIA system architecture diagram">
+        <svg class="arch-svg" viewBox="0 0 920 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Mia Workers system architecture diagram">
           <defs>
             <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M 0 0 L 10 5 L 0 10 z" fill="#60a5fa" />
@@ -147,9 +147,9 @@
           <text x="106" y="106" text-anchor="middle" fill="#f9fafb" font-size="14" font-weight="600" font-family="system-ui,sans-serif">Coding CLIs</text>
           <text x="106" y="126" text-anchor="middle" fill="#9ca3af" font-size="11" font-family="system-ui,sans-serif">Claude Code · Aider · OpenCode</text>
 
-          <!-- MIA Proxy -->
+          <!-- Mia Workers Proxy -->
           <rect x="290" y="56" width="250" height="66" rx="10" fill="#161f30" stroke="#60a5fa" stroke-width="1.5" />
-          <text x="415" y="84" text-anchor="middle" fill="#f9fafb" font-size="14" font-weight="700" font-family="system-ui,sans-serif">MIA Proxy (Hono)</text>
+          <text x="415" y="84" text-anchor="middle" fill="#f9fafb" font-size="14" font-weight="700" font-family="system-ui,sans-serif">Mia Workers Proxy (Hono)</text>
           <text x="415" y="104" text-anchor="middle" fill="#9ca3af" font-size="11" font-family="system-ui,sans-serif">Tee · Policy (Pure) · Watchdog</text>
 
           <!-- SQLite Ledger -->
@@ -228,14 +228,16 @@ pnpm start</code></pre>
 
   <footer>
     <div class="container">
-      <div>MIA · v1.0.0-measured · MIT · Made by Vansh Dhawan · 2026</div>
+      <div>Mia Workers · v1.0.0-measured · MIT · Made by Vansh Dhawan · 2026</div>
       <div class="links">
-        <a href="https://github.com/Vecesta-co/mia-router">GitHub</a>
-        <a href="https://github.com/Vecesta-co/mia-router/blob/main/docs/ARCHITECTURE.md">Architecture</a>
-        <a href="https://github.com/Vecesta-co/mia-router/blob/main/SECURITY.md">Security</a>
-        <a href="https://github.com/Vecesta-co/mia-router/blob/main/STATUS.md">Status</a>
-        <a href="https://github.com/Vecesta-co/mia-router/blob/main/CLOSE_EVIDENCE.md">Evidence</a>
-        <a href="https://github.com/Vecesta-co/mia-router/blob/main/CONTRIBUTING.md">Contributing</a>
+        <a href="https://github.com/Vecesta-co/mia-workers">GitHub</a>
+        <a href="https://github.com/Vecesta-co/mia-workers#readme">README</a>
+        <a href="https://github.com/Vecesta-co/mia-workers/releases/latest">Releases</a>
+        <a href="https://github.com/Vecesta-co/mia-workers/blob/main/docs/ARCHITECTURE.md">Architecture</a>
+        <a href="https://github.com/Vecesta-co/mia-workers/blob/main/SECURITY.md">Security</a>
+        <a href="https://github.com/Vecesta-co/mia-workers/blob/main/STATUS.md">Status</a>
+        <a href="https://github.com/Vecesta-co/mia-workers/blob/main/CLOSE_EVIDENCE.md">Evidence</a>
+        <a href="https://github.com/Vecesta-co/mia-workers/blob/main/CONTRIBUTING.md">Contributing</a>
       </div>
     </div>
   </footer>

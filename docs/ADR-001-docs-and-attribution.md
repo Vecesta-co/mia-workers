@@ -1,6 +1,6 @@
 # ADR-001: Documentation, Attribution, and Versioning Conventions
 
-*Architecture Decision Record establishing authorship, licensing, versioning, and honesty standards for public release. Part of MIA — by Vansh Dhawan.*
+*Architecture Decision Record establishing authorship, licensing, versioning, and honesty standards for public release. Part of Mia Workers — by Vansh Dhawan.*
 
 - **Status:** Accepted
 - **Date:** 2026-12-28
@@ -8,7 +8,7 @@
 
 ## Context
 
-MIA is transitioning from local development and live Groq benchmarking to a public MIT open-source repository. Public readers need unambiguous attribution, license terms, and clear provenance for every performance claim.
+Mia Workers is transitioning from local development and live Groq benchmarking to a public MIT open-source repository. Public readers need unambiguous attribution, license terms, and clear provenance for every performance claim.
 
 ## Decision
 
@@ -23,4 +23,4 @@ MIA is transitioning from local development and live Groq benchmarking to a publ
 - External reviewers can trace every claim in `README.md` and `site/` directly back to evidence files and git tags.
 
 ---
-*MIA (Model Intelligence Arbitrage) · v1.0.0-measured · MIT · By Vansh Dhawan (Vecesta.co) · 2026*
+*Mia Workers (Model Intelligence Arbitrage) · v1.0.0-measured · MIT · By Vansh Dhawan (Vecesta.co) · 2026*

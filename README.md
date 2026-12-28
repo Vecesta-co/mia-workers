@@ -1,12 +1,17 @@
 <p align="center">
-  <img src="assets/brand/banner.svg" alt="MIA — Model Intelligence Arbitrage" width="100%" />
+  <img src="assets/brand/banner.svg" alt="Mia Workers — Model Intelligence Arbitrage" width="100%" />
 </p>
 
-<h1 align="center">MIA</h1>
+<h1 align="center">Mia Workers</h1>
 <h3 align="center">Model Intelligence Arbitrage</h3>
 <p align="center">
   <strong>A local routing proxy for AI coding CLIs — measured honestly, scoped truthfully, built for rigor.</strong><br/>
   <em>By Vansh Dhawan · Founder, Vecesta.co · 2026</em>
+</p>
+
+<p align="center">
+  🌐 <strong>Live site &amp; documentation:</strong> <a href="https://Vecesta-co.github.io/mia-workers/">https://Vecesta-co.github.io/mia-workers/</a><br/>
+  <a href="https://github.com/Vecesta-co/mia-workers/releases/latest">Latest Release</a> · <a href="https://github.com/Vecesta-co/mia-workers/issues">Issues</a>
 </p>
 
 <p align="center">
@@ -20,15 +25,15 @@
   <img src="https://img.shields.io/badge/status-measured-yellow" alt="Status measured" />
 </p>
 
-## What is MIA?
+## What is Mia Workers?
 
-MIA (Model Intelligence Arbitrage) is a local routing proxy (`127.0.0.1:8787`) that sits between AI coding CLIs and LLM providers. It sends a redacted task summary to a free triage model to score complexity, runs a pure deterministic policy engine to pick a size-matched execution tier, and logs every token and dollar in local SQLite—so routing decisions are proven by measurement, not guesswork.
+Mia Workers (Model Intelligence Arbitrage) is a local routing proxy (`127.0.0.1:8787`) that sits between AI coding CLIs and LLM providers. It sends a redacted task summary to a free triage model to score complexity, runs a pure deterministic policy engine to pick a size-matched execution tier, and logs every token and dollar in local SQLite—so routing decisions are proven by measurement, not guesswork.
 
 ## The Honest Result
 
 `SOURCE: live | provider: Groq | model: gpt-oss-120b | context: baseline=full, mia=tier | max_tokens: 16384 | triage: openai/gpt-oss-120b (conservative) | 6 tasks | 1 repos | lever: reasoning_effort + context (single-model)`
 
-On Groq `gpt-oss-120b`, `n=6`, `1` repo (`v1.0.0-measured`, context on `big`/`biggest` only): **MIA was 16.3% more expensive and 21.0% slower at equal strict pass rate (`5/6 = 83.3%`).** Routing cut initial execution cost **70.4%** (`$0.00917` vs `$0.03098`), but escalation costs (`$0.02582`, 5 escalations) exceeded the upfront reduction. Triage calibration: **60.0%** model-judged exact agreement (`n=50`), **21.6%** fallback, **90.9%** within-one, **88/88** I5 clean. **Enforce mode is experimental; `shadow` is default — an evidence-based decision, not a guess.**
+On Groq `gpt-oss-120b`, `n=6`, `1` repo (`v1.0.0-measured`, context on `big`/`biggest` only): **Mia Workers was 16.3% more expensive and 21.0% slower at equal strict pass rate (`5/6 = 83.3%`).** Routing cut initial execution cost **70.4%** (`$0.00917` vs `$0.03098`), but escalation costs (`$0.02582`, 5 escalations) exceeded the upfront reduction. Triage calibration: **60.0%** model-judged exact agreement (`n=50`), **21.6%** fallback, **90.9%** within-one, **88/88** I5 clean. **Enforce mode is experimental; `shadow` is default — an evidence-based decision, not a guess.**
 
 > Withholding `$0.00034` of repo context (~1,024 tokens) cost `$0.00516` per escalation — a **15× bad trade**. Context is cheap. Failure is expensive.
 
@@ -42,17 +47,17 @@ See [CLOSE_EVIDENCE.md](CLOSE_EVIDENCE.md) for the `v1.0.0-measured` raw output 
 
 ## How It Works
 
-System boundary showing AI coding CLIs connecting over loopback (`127.0.0.1:8787`) to MIA, separating free redacted triage, paid byte-faithful execution, and local SQLite analytics.
+System boundary showing AI coding CLIs connecting over loopback (`127.0.0.1:8787`) to Mia Workers, separating free redacted triage, paid byte-faithful execution, and local SQLite analytics.
 
 ```mermaid
 flowchart LR
   User["Developer"] --> CLI["Coding CLI (Claude Code / Aider / OpenCode)"]
   subgraph Local["Local Machine — Loopback Only (127.0.0.1:8787)"]
-    CLI --> MIA["MIA Proxy (Hono + Node 20+)"]
-    MIA --> Ledger["SQLite Ledger (WAL mode)"]
+    CLI --> Mia Workers["Mia Workers Proxy (Hono + Node 20+)"]
+    Mia Workers --> Ledger["SQLite Ledger (WAL mode)"]
   end
-  MIA -->|"Redacted shape (I5)"| Triage["Triage Providers (Groq / OpenRouter / NVIDIA NIM)"]
-  MIA -->|"Original bytes (I2)"| Exec["Execution Providers (Anthropic / OpenAI / Gemini)"]
+  Mia Workers -->|"Redacted shape (I5)"| Triage["Triage Providers (Groq / OpenRouter / NVIDIA NIM)"]
+  Mia Workers -->|"Original bytes (I2)"| Exec["Execution Providers (Anthropic / OpenAI / Gemini)"]
 ```
 
 - **Two-stage routing:** Stage 1 (free keys) scores six complexity dimensions (`0–5`); it never picks a tier. Stage 2 (`src/policy/resolve.ts`) converts scores deterministically to a tier, model slot, and reasoning budget.
@@ -71,7 +76,7 @@ flowchart LR
 - **Context providers:** Builtin regex/BM25-like indexer, Graphify plugin contract, hard cap enforcement, prompt-injection escaping.
 - **Ledger:** SQLite WAL mode with `actual_cost`, `would_have_cost`, cache/thinking token rates, and cost-on-throw `finally` accounting.
 - **Modes:** `shadow` (default), `advise`, and `enforce` (experimental).
-- **Bench harness:** `mia bench` comparing baseline vs MIA with strict grading, cost splits, and adaptive TPM pacing.
+- **Bench harness:** `mia bench` comparing baseline vs Mia Workers with strict grading, cost splits, and adaptive TPM pacing.
 - **Calibration:** `mia calibrate` against a 94-item human-reviewed dataset with JSONL checkpointing and `--resume`.
 - **Privacy:** Loopback-only binding (`127.0.0.1:8787`), no telemetry, and mandatory Stage 1 redaction (live-verified on 88 Groq calls, zero leakage).
 
@@ -147,7 +152,7 @@ For OpenCode, `mia init` writes a ready-to-use `opencode.json` pointing at `http
 
 ## Modes
 
-Comparison of MIA's three operating modes. `shadow` is the default because the measured data supports observing before enforcing.
+Comparison of Mia Workers's three operating modes. `shadow` is the default because the measured data supports observing before enforcing.
 
 ```mermaid
 flowchart LR
@@ -165,25 +170,25 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete set of diagram
 ```mermaid
 sequenceDiagram
   participant CLI as Coding CLI
-  participant MIA as MIA Proxy
+  participant Mia Workers as Mia Workers Proxy
   participant Triage as Free Triage (Stage 1)
   participant Policy as Policy Engine (Pure)
   participant Exec as Paid Execution (Stage 2)
 
-  CLI->>MIA: POST /v1/messages or /v1/chat/completions
+  CLI->>Mia Workers: POST /v1/messages or /v1/chat/completions
   alt NEW_TURN
     MIA->>Exec: Forward original bytes (shadow) or routed model (enforce)
     MIA-->>Triage: Async redacted shape (scores only, off critical path)
     Triage-->>Policy: 6 scores + risk_flags + confidence + needs_repo_context
-    Policy-->>MIA: Tier + coder/thinker slots + context_cap
+    Policy-->>Mia Workers: Tier + coder/thinker slots + context_cap
   else CONTINUATION (sticky tier)
     MIA->>Exec: Reuse session sticky tier (no triage call)
   end
   opt Watchdog Escalation (I8, max 2/turn)
-    MIA->>MIA: Trigger detected -> bump tier +1
+    MIA->>Mia Workers: Trigger detected -> bump tier +1
     MIA->>Exec: Retry/continue on escalated tier
   end
-  Exec-->>MIA: Raw SSE/JSON bytes
+  Exec-->>Mia Workers: Raw SSE/JSON bytes
   MIA-->>CLI: Tee copy for ledger; forward ORIGINAL bytes (I2)
 ```
 
@@ -224,7 +229,7 @@ MIT — full text in [LICENSE](LICENSE). Copyright (c) 2026 Vansh Dhawan.
 
 ## Credits & Attribution
 
-Created and maintained by **Vansh Dhawan** (Founder, [Vecesta.co](https://github.com/Vecesta-co/mia-router)). Built with Hono, better-sqlite3, Zod, Vitest, js-yaml, yargs, and the open-source community.
+Created and maintained by **Vansh Dhawan** (Founder, [Vecesta.co](https://github.com/Vecesta-co/mia-workers)). Built with Hono, better-sqlite3, Zod, Vitest, js-yaml, yargs, and the open-source community.
 
 ---
-*v1.0.0-measured · 2026-12-28*
+*Mia Workers · v1.0.0-measured · 2026-12-28 · [Live Site](https://Vecesta-co.github.io/mia-workers/) · [Releases](https://github.com/Vecesta-co/mia-workers/releases/latest)*

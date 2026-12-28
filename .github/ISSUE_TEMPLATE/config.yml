@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Support & Setup Help
-    url: https://github.com/Vecesta-co/mia-router/blob/main/SUPPORT.md
+    url: https://github.com/Vecesta-co/mia-workers/blob/main/SUPPORT.md
     about: Where to ask questions and what info to include.
   - name: Security Vulnerability (Private)
-    url: https://github.com/Vecesta-co/mia-router/blob/main/SECURITY.md
+    url: https://github.com/Vecesta-co/mia-workers/blob/main/SECURITY.md
     about: Please do not report security issues in public.

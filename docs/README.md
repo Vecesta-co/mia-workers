@@ -1,6 +1,6 @@
-# MIA Documentation
+# Mia Workers Documentation
 
-*Index of architecture, security, verification, and decision records. Part of MIA — by Vansh Dhawan.*
+*Index of architecture, security, verification, and decision records. Part of Mia Workers — by Vansh Dhawan.*
 
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** — System architecture, routing sequence, session identity, watchdog state machine, policy engine, context cap enforcement, SQLite schema, and ledger reconciliation (diagrams D1–D5, D7–D9).
 - **[SECURITY.md](SECURITY.md)** — Policy purity, redactor, and Invariant I5 boundary diagrams (D5, D6), plus link to root threat model.
@@ -21,4 +21,4 @@
 - **[PORTFOLIO.md](../PORTFOLIO.md)** — First-person investigation draft.
 
 ---
-*MIA (Model Intelligence Arbitrage) · v1.0.0-measured · MIT · By Vansh Dhawan (Vecesta.co) · 2026*
+*Mia Workers (Model Intelligence Arbitrage) · v1.0.0-measured · MIT · By Vansh Dhawan (Vecesta.co) · 2026*

@@ -36,4 +36,4 @@ Email **vecesta.co@gmail.com** *(replace before publishing if different)* with:
 See [docs/SECURITY.md](docs/SECURITY.md) for the I5 and policy-purity boundary diagrams.
 
 ---
-*Part of MIA — by Vansh Dhawan (Vecesta.co)*
+*Part of Mia Workers — by Vansh Dhawan (Vecesta.co)*

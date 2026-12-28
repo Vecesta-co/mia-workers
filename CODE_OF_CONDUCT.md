@@ -39,4 +39,4 @@ Instances of abusive, harassing, or otherwise unacceptable behavior may be repor
 This Code of Conduct is adapted from the [Contributor Covenant](https://www.contributor-covenant.org), version 2.1, available at https://www.contributor-covenant.org/version/2/1/code_of_conduct.html.
 
 ---
-*Part of MIA — by Vansh Dhawan (Vecesta.co)*
+*Part of Mia Workers — by Vansh Dhawan (Vecesta.co)*

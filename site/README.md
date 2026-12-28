@@ -1,6 +1,6 @@
-# MIA GitHub Pages Site
+# Mia Workers GitHub Pages Site
 
-This directory is a standalone, zero-build static landing page for **MIA (Model Intelligence Arbitrage)** with no external CDN dependencies, no cookies, and no tracking.
+This directory is a standalone, zero-build static landing page for **Mia Workers (Model Intelligence Arbitrage)** with no external CDN dependencies, no cookies, and no tracking.
 
 ## Local Preview
 
@@ -15,4 +15,4 @@ Open `site/index.html` directly in any browser.
 5. Save and visit the published URL.
 
 ---
-*Part of MIA — by Vansh Dhawan (Vecesta.co)*
+*Part of Mia Workers — by Vansh Dhawan (Vecesta.co)*

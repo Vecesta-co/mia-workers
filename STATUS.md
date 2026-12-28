@@ -1,4 +1,4 @@
-# MIA Implementation & Verification Status
+# Mia Workers Implementation & Verification Status
 
 **Live verification headline (`v1.0.0-measured`):** `186` local tests passing, `14/14` gate checks, live Groq OpenAI 6-turn byte fidelity (`triage_calls=1`, I9 `6/6`, exact token reconciliation), `88/88` I5 redactor calls with zero leakage, and an honest equal-pass negative result (`+16.3%` cost, `+21.0%` latency with context on `big`/`biggest` only; see `CLOSE_EVIDENCE.md`). Follow-up Part 1 `--context-all-tiers` run recorded in `FINAL_EVIDENCE.md`.
 
@@ -17,6 +17,6 @@ Release: `v1.0.0-measured` / `v1.0.0-final` — packaged with brand assets, Merm
 | Pure Policy Engine | `src/policy/` | Yes | Yes | P5 | 22 golden cases, 1,000x determinism, `mapTier`, `translateThinking`, capability guards, I7 static zero-I/O gate. |
 | Pipeline & Shadow Mode | `src/core/pipeline.ts`, `src/core/modes.ts`, `src/ingress/server.ts` | Yes | Yes | P6 / Final | Byte-fidelity preserved, `CONTINUATION p95=0.193ms`; live Groq shadow session measured (`actual_usd=$0.000404`, `would_have_usd=$0.000237`). |
 | Watchdog & Budgets | `src/watchdog/`, `src/core/budgets.ts` | Yes | Yes | P7 | I8 monotonicity, de-escalation, SQLite hard budgets (I6), 1,000-turn chaos (`0` oscillation). OpenAI `tool_calls` degrade safely. |
-| OpenAI & `_template` | `src/adapters/openai/`, `src/adapters/_template/`, `src/upstream/openai.ts` | Yes | Yes (scripted) | P8 / Final | Live 6-turn scripted OpenAI task via MIA -> Groq passed (4-leg byte fidelity, `triage_calls=1`, I9 `6/6`). Aider/OpenCode UI runs remain untested. |
+| OpenAI & `_template` | `src/adapters/openai/`, `src/adapters/_template/`, `src/upstream/openai.ts` | Yes | Yes (scripted) | P8 / Final | Live 6-turn scripted OpenAI task via Mia Workers -> Groq passed (4-leg byte fidelity, `triage_calls=1`, I9 `6/6`). Aider/OpenCode UI runs remain untested. |
 | Context Providers | `src/context/` | Yes | Partial | P9 (local) | Builtin is regex/BM25-like (not `tree-sitter`/`ripgrep`); cap recount, injection defense, 500-file `p95 < 200ms`, and Graphify fallback verified. Real Graphify module unconnected. |
 | Benchmark & Release | `src/cli/bench.ts`, `src/cli/init.ts`, `bench/`, `.github/workflows/ci.yml` | Yes | Yes | Closed (`v1.0.0-final`) | Part 1 context-all-tiers (`n=6`, `1` repo, Groq `120b`, equal `strict_pass=5/6`): `$0.01379` / `18.2s` / `2` esc vs baseline `$0.03098` / `35.1s` (`-55.5%` cost, `-48.2%` upstream latency) vs prior `big`-only `$0.03604` / `42.5s` / `5` esc. See `FINAL_EVIDENCE.md`. |

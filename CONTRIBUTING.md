@@ -1,6 +1,6 @@
-# Contributing to MIA
+# Contributing to Mia Workers
 
-Thank you for contributing to **MIA (Model Intelligence Arbitrage)**. Please read [AGENTS.md](AGENTS.md), [STATUS.md](STATUS.md), and our [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request.
+Thank you for contributing to **Mia Workers (Model Intelligence Arbitrage)**. Please read [AGENTS.md](AGENTS.md), [STATUS.md](STATUS.md), and our [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request.
 
 ## Development Setup
 
@@ -38,4 +38,4 @@ Start from `src/adapters/_template/`:
 Need help? See [SUPPORT.md](SUPPORT.md). Security reports go privately via [SECURITY.md](SECURITY.md).
 
 ---
-*Part of MIA — by Vansh Dhawan (Vecesta.co)*
+*Part of Mia Workers — by Vansh Dhawan (Vecesta.co)*
