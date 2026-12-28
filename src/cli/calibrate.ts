@@ -235,10 +235,16 @@ export async function runCalibrateCli(
     return 1;
   }
 
-  const items =
+  const rawItems =
     split === 'all'
       ? loaded.data.items
       : loaded.data.items.filter((i) => i.split === split);
+
+  // Track B1: order model-judged items FIRST, override-expected items after
+  const items = [
+    ...rawItems.filter((i) => !i.override_expected),
+    ...rawItems.filter((i) => Boolean(i.override_expected)),
+  ];
 
   if (items.length === 0) {
     io.stderr(`MIA calibrate FAILED: no items match split "${split}".`);
@@ -268,6 +274,24 @@ export async function runCalibrateCli(
 
   const results: CalibrationResultRow[] = [];
   const baseFetch = options.fetchFn ?? globalThis.fetch;
+  const tpmWindow: Array<{ ts: number; tokens: number }> = [];
+  const targetTpm = 6000;
+
+  const waitTpmBudget = async (estTokens: number) => {
+    if (options.fetchFn) return;
+    while (true) {
+      const now = Date.now();
+      while (tpmWindow.length > 0 && now - tpmWindow[0].ts >= 60_000) {
+        tpmWindow.shift();
+      }
+      const used = tpmWindow.reduce((s, e) => s + e.tokens, 0);
+      if (tpmWindow.length === 0 || used + estTokens <= targetTpm) {
+        break;
+      }
+      const sleepMs = Math.min(Math.max(1000, 60_000 - (now - tpmWindow[0].ts) + 250), 61_000);
+      await new Promise((r) => setTimeout(r, sleepMs));
+    }
+  };
 
   for (let idx = 0; idx < items.length; idx += 1) {
     const item = items[idx];
@@ -290,8 +314,28 @@ export async function runCalibrateCli(
         } catch {
           redactionOk = false;
         }
+        await waitTpmBudget(900);
         const res = await baseFetch(url, init);
         lastStatus = res.status;
+        if (!options.fetchFn && res.ok) {
+          try {
+            const cloned = (await res.clone().json()) as {
+              usage?: {
+                prompt_tokens?: number;
+                completion_tokens?: number;
+                completion_tokens_details?: { reasoning_tokens?: number };
+              };
+            };
+            const tokIn = cloned.usage?.prompt_tokens ?? 300;
+            const tokOut = Math.max(
+              cloned.usage?.completion_tokens ?? 250,
+              cloned.usage?.completion_tokens_details?.reasoning_tokens ?? 0,
+            );
+            tpmWindow.push({ ts: Date.now(), tokens: tokIn + tokOut });
+          } catch {
+            tpmWindow.push({ ts: Date.now(), tokens: 600 });
+          }
+        }
         if (res.status === 429) {
           const ra = res.headers.get('retry-after');
           const parsed = ra ? Number(ra) : Number.NaN;

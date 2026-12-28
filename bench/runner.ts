@@ -27,7 +27,49 @@ import {
 export type BenchMode = 'baseline' | 'mia' | 'compare';
 
 export const DEFAULT_LIVE_MAX_TOKENS = 16384;
+export const HARD_INPUT_TOKEN_BUDGET = 7000;
+export const LIVE_BENCH_CONTEXT_CAP = 1024;
 const TARGET_TPM_BUDGET = 6000;
+
+function approxTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+/**
+ * Enforces a hard input token budget before every live upstream request.
+ * Trims prompt text first, preserving context (imports/signatures) last.
+ */
+export function enforceHardInputBudget(
+  prompt: string,
+  system: string | undefined,
+  maxInputTokens = HARD_INPUT_TOKEN_BUDGET,
+): { prompt: string; system: string | undefined; estimatedTokens: number; trimmed: boolean } {
+  const sysText = system ?? '';
+  const sysTok = approxTokens(sysText);
+  const promptTok = approxTokens(prompt);
+  const total = sysTok + promptTok;
+  if (total <= maxInputTokens) {
+    return { prompt, system, estimatedTokens: total, trimmed: false };
+  }
+  const availableForPromptChars = Math.max(0, (maxInputTokens - sysTok) * 4);
+  if (availableForPromptChars >= 200) {
+    const trimmedPrompt = prompt.slice(0, availableForPromptChars);
+    return {
+      prompt: trimmedPrompt,
+      system,
+      estimatedTokens: sysTok + approxTokens(trimmedPrompt),
+      trimmed: true,
+    };
+  }
+  const trimmedSys = sysText.slice(0, Math.max(0, (maxInputTokens - 200) * 4));
+  const trimmedPrompt = prompt.slice(0, 800);
+  return {
+    prompt: trimmedPrompt,
+    system: trimmedSys,
+    estimatedTokens: approxTokens(trimmedSys) + approxTokens(trimmedPrompt),
+    trimmed: true,
+  };
+}
 
 interface TpmEvent {
   ts: number;
@@ -346,10 +388,15 @@ async function callLiveOpenAiCompatible(params: {
     : `${baseUrl}/v1/chat/completions`;
 
   const messages: Array<{ role: string; content: string }> = [];
-  if (typeof params.system === 'string' && params.system.length > 0) {
-    messages.push({ role: 'system', content: params.system });
+  const budgeted = enforceHardInputBudget(
+    params.prompt,
+    typeof params.system === 'string' && params.system.length > 0 ? params.system : undefined,
+    HARD_INPUT_TOKEN_BUDGET,
+  );
+  if (budgeted.system) {
+    messages.push({ role: 'system', content: budgeted.system });
   }
-  messages.push({ role: 'user', content: params.prompt });
+  messages.push({ role: 'user', content: budgeted.prompt });
 
   const payload: Record<string, unknown> = {
     model: params.model,
@@ -662,7 +709,7 @@ async function runSingleMode(
                   'biggest',
                   contextProvider,
                   task.elaboration,
-                  Math.min(config.tiers.biggest.context_cap, 2048),
+                  Math.min(config.tiers.biggest.context_cap, LIVE_BENCH_CONTEXT_CAP),
                 );
                 if (wrapped?.wrappedText) {
                   baselineSystem = `${baselineSystem}\n\n${wrapped.wrappedText}`;
@@ -687,7 +734,7 @@ async function runSingleMode(
                   prompt: basePrompt,
                   maxTokens,
                 });
-            pacer.record(liveRes.usage.input + liveRes.usage.output);
+            pacer.record(liveRes.usage.input + Math.max(liveRes.usage.output, liveRes.usage.thinking));
             callLatencyMs = liveRes.latencyMs;
             finishReason = 'finishReason' in liveRes ? String(liveRes.finishReason) : 'stop';
             reasoningTokens = liveRes.usage.thinking;
@@ -860,7 +907,7 @@ async function runSingleMode(
                       maxTokens,
                       thinkingConfig: execReq.thinking_config,
                     });
-                pacer.record(liveRes.usage.input + liveRes.usage.output);
+                pacer.record(liveRes.usage.input + Math.max(liveRes.usage.output, liveRes.usage.thinking));
                 const patchRes = applyLivePatchFromResponse(workspaceDir, liveRes.text, task);
                 attempt1FallbackPatch = !patchRes.matchedAny;
                 if (attempt1FallbackPatch) fallbackPatchCount += 1;
@@ -1082,7 +1129,7 @@ async function runSingleMode(
                       currentTier,
                       contextProvider,
                       task.elaboration,
-                      Math.min(config.tiers[currentTier].context_cap, 2048),
+                      Math.min(config.tiers[currentTier].context_cap, LIVE_BENCH_CONTEXT_CAP),
                     );
                     if (wrapped?.wrappedText) {
                       escSystem = `${escSystem}\n\n${wrapped.wrappedText}`;
@@ -1107,7 +1154,7 @@ async function runSingleMode(
                       prompt: escPrompt,
                       maxTokens,
                     });
-                pacer.record(liveRes.usage.input + liveRes.usage.output);
+                pacer.record(liveRes.usage.input + Math.max(liveRes.usage.output, liveRes.usage.thinking));
                 latencyExclThrottleMs += liveRes.latencyMs;
                 const patchRes = applyLivePatchFromResponse(workspaceDir, liveRes.text, task);
                 const usedFb = !patchRes.matchedAny;

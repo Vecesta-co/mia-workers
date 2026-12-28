@@ -4,36 +4,16 @@ MIA is a local routing proxy (`127.0.0.1:8787`) that sits between AI coding CLIs
 
 ## Status
 
-MIA `v1.0.0` (Phase L3) is live-verified on **Groq** (`openai/gpt-oss-20b` and `openai/gpt-oss-120b`). Default mode is **`shadow`** (routing unchanged, zero risk); **`enforce`** is experimental pending full 94-item calibration and a non-fallback `baseline` run with higher `max_tokens`.
+MIA `v1.0.0` is **closed and measured** on **Groq** (`openai/gpt-oss-120b` and `openai/gpt-oss-20b`). Default mode is **`shadow`** (routing unchanged, zero risk); **`enforce`** is experimental.
 
-- **Works today (live-verified on Groq):**
-  - OpenAI-compatible passthrough (`/v1/chat/completions`, `/v1/models`) with 4-leg binary-safe byte fidelity (6-turn live task with `tool_calls`, `triage_calls=1`, I9 `6/6`, exact token reconciliation `tok_in=951/951`, `tok_out=104/104`).
-  - Stage 1 free triage on Groq `openai/gpt-oss-20b` (`641.7ms`, I5 live outbound payload verified clean).
-  - Real `shadow` savings calculation (`actual_usd` vs `would_have_cost`).
-  - Escalation-aware live 15-task Groq benchmark (`mia bench --mode live`, see below).
-- **Verified locally (fixtures/mocks):**
-  - Anthropic passthrough (`/v1/messages`, `/v1/messages/count_tokens`, `/v1/models`), 12-case conformance matrix, 4-leg recording.
-  - Session identity (10k LRU stress), pure policy engine (22 golden cases + I7 static zero-I/O gate), watchdog escalation & 1,000-turn chaos suite, hard budgets (I6), context cap & prompt-injection defense, `GraphifyContextProvider` fallback contract, `mia init`, and `mia doctor`.
-- **Deferred / Open:**
-  - Full 94-item live calibration hit Groq's free-tier daily cap (`100 RPD` on `openai/gpt-oss-20b`; 10 scored in initial run, 8/10 exact on `smallest`, 0 malformed JSON, 0 `big/biggest -> smallest`, 94/94 I5 clean).
-  - Live Anthropic / Claude Code traffic and live Aider / OpenCode UI runs.
-  - Live Graphify plugin execution.
+`SOURCE: live | provider: Groq | model: gpt-oss-120b | context: baseline=full, mia=tier | max_tokens: 16384 | triage: openai/gpt-oss-120b (conservative) | 6 tasks | 1 repos | lever: reasoning_effort + context (single-model)`
 
-## Measured Live Benchmark (Groq Only — Step 2 Baseline Validation)
+- **Measured headline (`n=6`, `1` repo, Groq `openai/gpt-oss-120b`, single-model `reasoning_effort` + context lever, equal `strict_pass=5/6`):** **No savings.** At equal strict pass rate (`5/6 = 83.3%` on both arms), MIA's `cost_to_completion` was **`$0.03604` vs baseline `$0.03098` (`+$0.00506`, `+16.3%` more expensive)** and **`42.5s` vs `35.1s` (`+7.4s`, `+21.0%` slower excluding throttle; `345.9s` vs `216.5s` wall clock)**. Initial execution was cheaper (`$0.00917` vs `$0.03098`), and triage on `120b` was `$0.00105` (`2.9%` share, inflating cost conservatively vs `20b`), but **5 escalations (`$0.02582`, `71.6%` of MIA cost)** outweighed the initial savings.
+- **Live calibration (`n=88/94` checkpointed, Groq `openai/gpt-oss-20b`):** Model-judged exact agreement **`60.0%` (`n=50`, below the `80%` gate)**, overall within-one `90.9%`, `0` `big`/`biggest`→`smallest`, `88/88` I5 outbound clean, fallback rate `21.6%` (above `5%`), `p50=510ms` / `p95=9887ms`.
+- **Works today (live-verified on Groq):** Byte-faithful OpenAI-compatible passthrough (`/v1/chat/completions`, `/v1/models`, 6 turns, 4-leg binary-safe, `triage_calls=1`, I9 `6/6`, exact token reconciliation `951/951` in and `104/104` out), Stage 1 redaction & I5 live outbound guard, SQLite cost ledger, and `mia report`.
+- **Verified locally (fixtures/mocks):** Anthropic passthrough, session identity (10k LRU), pure policy engine (22 golden cases + I7 zero-I/O gate), watchdog escalation & 1,000-turn chaos suite, hard budgets (I6), context cap & prompt-injection defense, `GraphifyContextProvider` fallback contract, `mia init`, and `mia doctor`.
 
-`SOURCE: live | provider: Groq | model: gpt-oss-120b | max_tokens: 16384 | 6 tasks | 1 repos | lever: reasoning_effort + context (single-model)`
-
-| mode | format_ok | verify_ok | strict_pass | patched_pass (diag) | cost_to_completion | latency_excl_throttle | wall_clock |
-|---|---|---|---|---|---|---|---|
-| `baseline` (`reasoning_effort: high`) | 4/6 (66.7%) | 4/6 (66.7%) | 2/6 (33.3%) | 4/6 (66.7%) | `$0.01804` | `21.1s` | `195.4s` |
-
-**No savings headline is claimed.** Baseline validation failed the `>= 80%` strict gate (`2/6 = 33.3%`), so the comparison bench was halted per protocol.
-- **Truncation ruled out:** `0/6` hit `finish_reason='length'` (all returned `finish=stop`, `1,254–4,157` completion tokens).
-- **Root causes identified:** Two formatting failures (`auth-04`, `auth-06`: `fmt=FAIL, ver=OK`) and two missing-context failures (`auth-02`, `auth-03`: `fmt=OK, ver=FAIL`, baseline lacked repo file contents).
-- **Cost-on-throw fix proven live:** `auth-02` (`$0.00398`) and `auth-03` (`$0.00565`) recorded full non-zero cost despite failing `verify()`.
-- **Triage ratio note:** Bench `triage:execution` ratio is `~1:1`; real agent usage is `~1:40` (evidenced by `triage_calls=1` over 6 live turns).
-
-See [FINAL_EVIDENCE.md](FINAL_EVIDENCE.md) for the full per-task output.
+See [CLOSE_EVIDENCE.md](CLOSE_EVIDENCE.md) for all raw outputs and per-task breakdowns.
 
 ## Quickstart
 
@@ -119,9 +99,9 @@ default_model: openai/gpt-oss-120b
 - `mia start` — Start the proxy strictly on `127.0.0.1:8787`.
 - `mia init` — Generate `mia.config.yaml`, `.claude/settings.json`, `.aider.conf.yml`, and `opencode.json`.
 - `mia report` — Print a Markdown cost and latency summary from the SQLite ledger.
-- `mia calibrate` — Run Stage 1 triage calibration against a human-reviewed dataset (`--input`, `--output`, `--model`, `--split`, `--delay-ms`, `--live`).
+- `mia calibrate` — Run Stage 1 triage calibration against a human-reviewed dataset (`--input`, `--output`, `--model`, `--split`, `--delay-ms`, `--live`, `--resume`).
 - `mia bench` — Run the 30-task, 3-repo benchmark suite:
-  - `--mode` — `baseline | mia | compare | live` (default: `mia`; `--mode live` is an alias for `--mode compare --live`)
+  - `--mode` — `baseline | mia | compare | live | fixture` (default: `mia`)
   - `--live` — Use live upstream provider APIs instead of fixture replay (default: `false`)
   - `--config` — Path to MIA YAML configuration file (default: `mia.config.yaml`)
   - `--db` — Path to SQLite measurement ledger database (default: `./data/mia-measurement.db`)
@@ -142,7 +122,8 @@ default_model: openai/gpt-oss-120b
 - **Builtin context provider is regex/BM25-like:** It is not native `tree-sitter` or `ripgrep`.
 - **Watchdog signal coverage varies by client:** Same-file-edit detection targets Anthropic/Claude Code tool-use shapes; OpenAI `tool_calls` degrade safely without false escalation.
 - **Cross-protocol translation is out of scope:** Same-protocol passthrough only (Anthropic-to-Anthropic and OpenAI-to-OpenAI).
-- **Single-model Groq lever & sample size:** Live benchmark runs used `openai/gpt-oss-120b` only (`reasoning_effort` + context, not a multi-family coder ladder) with sample size `n=4` (`1` repo) in L4 under Groq's `100 RPD` / `8,000 TPM` free-tier cap.
+- **Single-model Groq lever & sample sizes:** Live comparison used `openai/gpt-oss-120b` only (`n=6`, `1` repo); calibration completed `n=88/94` (`n=50` model-judged) on `openai/gpt-oss-20b`.
+- **Triage amortization ratio:** Bench `triage:execution` ratio is `~1:1` vs `~1:40` in real agent loops (evidenced by `triage_calls=1` over 6 live turns).
 - **No browser UI:** CLI and YAML config only.
 
 ## Security
