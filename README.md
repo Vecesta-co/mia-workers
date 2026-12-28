@@ -222,7 +222,7 @@ flowchart TD
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Development setup, adapter guide, and PR workflow.
 - [PORTFOLIO.md](PORTFOLIO.md) — First-person investigation draft.
 
-##Presentation
+## Presentation
 
 ✅ Presenting it as "I investigated whether AI routing can save money. I built rigorous measurement tools to test it honestly. I found a surprising answer, diagnosed exactly why with quantified evidence, and published the negative result."
 
