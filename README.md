@@ -169,27 +169,30 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete set of diagram
 
 ```mermaid
 sequenceDiagram
-  participant CLI as Coding CLI
-  participant MIA as Mia Workers Proxy
-  participant Triage as Free Triage (Stage 1)
-  participant Policy as Policy Engine (Pure)
-  participant Exec as Paid Execution (Stage 2)
+    participant CLI as "Coding CLI"
+    participant MIA as "Mia Workers Proxy"
+    participant Triage as "Free Triage (Stage 1)"
+    participant Policy as "Policy Engine (Pure)"
+    participant Exec as "Paid Execution (Stage 2)"
 
-  CLI->>MIA: POST /v1/messages or /v1/chat/completions
-  alt NEW_TURN
-    MIA->>Exec: Forward original bytes (shadow) or routed model (enforce)
-    MIA-->>Triage: Async redacted shape (scores only, off critical path)
-    Triage-->>Policy: 6 scores + risk_flags + confidence + needs_repo_context
-    Policy-->>MIA: Tier + coder/thinker slots + context_cap
-  else CONTINUATION (sticky tier)
-    MIA->>Exec: Reuse session sticky tier (no triage call)
-  end
-  opt Watchdog Escalation (I8, max 2/turn)
-    MIA->>MIA: Trigger detected -> bump tier +1
-    MIA->>Exec: Retry/continue on escalated tier
-  end
-  Exec-->>MIA: Raw SSE/JSON bytes
-  MIA-->>CLI: Tee copy for ledger; forward ORIGINAL bytes (I2)
+    CLI->>MIA: POST /v1/messages or /v1/chat/completions
+
+    alt NEW_TURN
+        MIA->>Exec: Forward original bytes (shadow) or routed model (enforce)
+        MIA-->>Triage: Async redacted shape (scores only, off critical path)
+        Triage-->>Policy: 6 scores + risk_flags + confidence + needs_repo_context
+        Policy-->>MIA: Tier + coder/thinker slots + context_cap
+    else CONTINUATION (sticky tier)
+        MIA->>Exec: Reuse session sticky tier (no triage call)
+    end
+
+    opt Watchdog Escalation (I8, max 2/turn)
+        MIA->>MIA: Trigger detected -> bump tier +1
+        MIA->>Exec: Retry/continue on escalated tier
+    end
+
+    Exec-->>MIA: Raw SSE/JSON bytes
+    MIA-->>CLI: Tee copy for ledger; forward ORIGINAL bytes (I2)
 ```
 
 ### Session Identity (D3)
