@@ -170,25 +170,25 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete set of diagram
 ```mermaid
 sequenceDiagram
   participant CLI as Coding CLI
-  participant Mia Workers as Mia Workers Proxy
+  participant MIA as Mia Workers Proxy
   participant Triage as Free Triage (Stage 1)
   participant Policy as Policy Engine (Pure)
   participant Exec as Paid Execution (Stage 2)
 
-  CLI->>Mia Workers: POST /v1/messages or /v1/chat/completions
+  CLI->>MIA: POST /v1/messages or /v1/chat/completions
   alt NEW_TURN
     MIA->>Exec: Forward original bytes (shadow) or routed model (enforce)
     MIA-->>Triage: Async redacted shape (scores only, off critical path)
     Triage-->>Policy: 6 scores + risk_flags + confidence + needs_repo_context
-    Policy-->>Mia Workers: Tier + coder/thinker slots + context_cap
+    Policy-->>MIA: Tier + coder/thinker slots + context_cap
   else CONTINUATION (sticky tier)
     MIA->>Exec: Reuse session sticky tier (no triage call)
   end
   opt Watchdog Escalation (I8, max 2/turn)
-    MIA->>Mia Workers: Trigger detected -> bump tier +1
+    MIA->>MIA: Trigger detected -> bump tier +1
     MIA->>Exec: Retry/continue on escalated tier
   end
-  Exec-->>Mia Workers: Raw SSE/JSON bytes
+  Exec-->>MIA: Raw SSE/JSON bytes
   MIA-->>CLI: Tee copy for ledger; forward ORIGINAL bytes (I2)
 ```
 
