@@ -140,11 +140,11 @@ default_model: openai/gpt-oss-120b
 ## Limitations
 
 - **Anthropic path is fixture-verified only:** No live Anthropic traffic has been recorded or replayed yet.
-- **Graphify plugin contract verified against fixtures:** The real Graphify module is unconnected.
+- **Graphify plugin contract verified against fixtures:** The real Graphify module is unconnected live.
 - **Builtin context provider is regex/BM25-like:** It is not native `tree-sitter` or `ripgrep`.
 - **Watchdog signal coverage varies by client:** Same-file-edit detection targets Anthropic/Claude Code tool-use shapes; OpenAI `tool_calls` degrade safely without false escalation.
 - **Cross-protocol translation is out of scope:** Same-protocol passthrough only (Anthropic-to-Anthropic and OpenAI-to-OpenAI).
-- **Live benchmark measured on Groq only:** Single-model (`openai/gpt-oss-120b`) 15-task / 2-repo run with `reasoning_effort` + context; results do not generalize to multi-model Anthropic/OpenAI ladders.
+- **Single-model Groq lever & sample size:** Live benchmark runs used `openai/gpt-oss-120b` only (`reasoning_effort` + context, not a multi-family coder ladder) with sample size `n=4` (`1` repo) in L4 under Groq's `100 RPD` / `8,000 TPM` free-tier cap.
 - **No browser UI:** CLI and YAML config only.
 
 ## Security

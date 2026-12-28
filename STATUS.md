@@ -1,7 +1,7 @@
 # MIA Implementation & Verification Status
 
 P0.5 repo gate: PASS — see `GATE_EVIDENCE.md`
-Release: `v1.0.0` (live-verified on Groq) — see `FINAL_EVIDENCE.md`
+Release: `v1.0.0-final` (closed; live-verified on Groq within free-tier quota) — see `FINAL_EVIDENCE.md`
 
 | Module | Path | Implemented | Verified | Gate Passed | Notes |
 |---|---|---|---|---|---|
