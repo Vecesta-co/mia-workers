@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use MIA in research, benchmarks, or writing, please cite it using this metadata."
+title: "MIA (Model Intelligence Arbitrage)"
+authors:
+  - family-names: "Dhawan"
+    given-names: "Vansh"
+    affiliation: "Vecesta.co"
+    email: "vecesta.co@gmail.com"
+version: "1.0.0-measured"
+date-released: "2026-12-28"
+license: "MIT"
+url: "https://github.com/Vecesta-co/mia-router"
+repository-code: "https://github.com/Vecesta-co/mia-router"
+keywords:
+  - llm-routing
+  - proxy
+  - ai-coding
+  - cost-optimization
+  - typescript
+  - hono
+  - sqlite

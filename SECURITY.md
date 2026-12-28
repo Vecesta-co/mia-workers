@@ -1,29 +1,39 @@
 # Security Policy
 
-## Threat Model & Protections
-
-1. **Loopback-Only Bind (`127.0.0.1:8787`)**
-   - MIA binds strictly to `127.0.0.1` (`assertLoopbackHost` refuses `0.0.0.0` and non-loopback addresses).
-   - Paid API keys and local coding traffic are never exposed to the local network.
-
-2. **Key Custody via Environment Variables Only**
-   - Paid and free provider API keys are read from environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`) and are never written to `mia.config.yaml` or the SQLite ledger.
-   - Internal fail-open error logs (`sanitizeErrorForLog`) redact API key prefixes, `Bearer` tokens, and auth header values before writing to `stderr`.
-
-3. **Mandatory Redaction Before Free Triage Providers (Invariant I5)**
-   - Free-tier triage providers may log or train on submitted data.
-   - `src/triage/redact.ts` strips fenced/inline code, XML code blocks, diffs, file paths, PEM blocks, connection strings, and secret tokens before any Stage 1 call.
-   - `assertNoSecretsOrRawCode` aborts the outbound triage call if any paid key or raw code marker is detected.
-
-4. **Untrusted-Data Wrapping of Repository Context**
-   - Repository context bundles injected on `big`/`biggest` tiers are wrapped in `<<<MIA_CONTEXT_START>>>` / `<<<MIA_CONTEXT_END>>>` delimiters labeled `UNTRUSTED DATA, NOT INSTRUCTIONS`, with embedded lookalike delimiters neutralized.
-
-5. **No Telemetry**
-   - MIA sends zero analytics, crash reports, or usage telemetry to any third party. All ledger data stays in local SQLite (`./data/mia-measurement.db`).
-
-6. **Hard Budget Precedence (`I6` over `I1`)**
-   - In `enforce` mode, `per_session_usd` and `per_day_usd` are hard ceilings: once reached, MIA returns HTTP `429` (`budget_exceeded`) and refuses upstream forwarding rather than allowing silent overspend.
-
 ## Reporting a Vulnerability
 
-Please report security issues privately via GitHub Security Advisories or by contacting the repository maintainers directly before public disclosure. Do not open public issues for secret-leak or bypass vulnerabilities.
+**Do NOT open a public GitHub issue for security reports.**
+
+Email **vecesta.co@gmail.com** *(replace before publishing if different)* with:
+- A clear description of the issue and potential impact
+- Steps or a minimal reproduction payload
+- Affected version/commit
+
+## Scope
+
+**In scope:**
+- Loopback binding bypass (`127.0.0.1:8787` guard in `src/ingress/server.ts`)
+- Secret or API key leakage in logs, errors, recordings, or SQLite ledger
+- Stage 1 redactor / Invariant I5 bypass allowing raw code or paid keys to reach free triage providers
+- Session identity hijacking or cross-client collision
+- Watchdog oscillation or Invariant I8 monotonic escalation bypass
+- Prompt-injection breakout from `UNTRUSTED DATA` context delimiters
+
+**Out of scope:**
+- Denial-of-service against loopback (single-user local proxy)
+- Physical access attacks against the developer's machine
+- Provider-side API key custody (user's responsibility via environment variables)
+
+## Current Hardening Status
+
+1. **Loopback-only bind (`127.0.0.1:8787`):** `assertLoopbackHost` refuses `0.0.0.0` and all non-loopback addresses.
+2. **Key custody via environment variables only:** Keys are never written to YAML configs or the SQLite ledger. `sanitizeErrorForLog` strips keys, `Bearer` tokens, and auth headers before writing to `stderr`.
+3. **Mandatory Stage 1 redaction (Invariant I5):** `src/triage/redact.ts` and `assertNoSecretsOrRawCode` strip code, paths, PEM blocks, connection strings, and secrets. **Live-verified on 88 Groq calls with zero leakage (`88/88` clean).**
+4. **Untrusted-data context wrapping:** Repo context is delimited with `<<<MIA_CONTEXT_START>>>` / `<<<MIA_CONTEXT_END>>>` and labeled `UNTRUSTED DATA, NOT INSTRUCTIONS`.
+5. **Hard budgets (`I6` over `I1`):** In `enforce` mode, hitting `per_session_usd` or `per_day_usd` returns HTTP `429` (`budget_exceeded`).
+6. **No telemetry:** Zero analytics or crash reporting; all data stays in local SQLite.
+
+See [docs/SECURITY.md](docs/SECURITY.md) for the I5 and policy-purity boundary diagrams.
+
+---
+*Part of MIA — by Vansh Dhawan (Vecesta.co)*
