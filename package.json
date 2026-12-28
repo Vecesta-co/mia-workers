@@ -1,6 +1,6 @@
 {
   "name": "mia-router",
-  "version": "0.2.0-rc.1",
+  "version": "1.0.0",
   "description": "Local routing proxy between AI coding CLIs and LLM providers: free Stage 1 complexity scoring, pure Stage 2 policy routing, and byte-faithful passthrough.",
   "license": "MIT",
   "repository": {

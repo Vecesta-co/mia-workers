@@ -4,10 +4,36 @@ MIA is a local routing proxy (`127.0.0.1:8787`) that sits between AI coding CLIs
 
 ## Status
 
-MIA `v0.2.0-rc.1` is a **release candidate** with all core modules verified locally.
-- **Works today:** Byte-faithful Anthropic (`/v1/messages`, `/v1/messages/count_tokens`, `/v1/models`) and OpenAI (`/v1/chat/completions`, `/v1/models`) passthrough, `shadow` / `advise` / `enforce` pipeline routing, SQLite cost ledger + `mia report`, session stickiness (`NEW_TURN` vs `CONTINUATION`), mandatory Stage 1 redaction, pure policy engine, watchdog escalation + hard budgets, builtin/Graphify context cap & injection defense, `mia init`, and `mia doctor`.
-- **Deferred (requires external keys/tools):** Live upstream benchmark numbers (`mia bench --mode live`), live Claude Code / Aider / OpenCode / free-triage provider sessions, and live Graphify plugin execution.
-- **Cost savings:** not yet measured. Run `mia bench --mode live` to produce real numbers.
+MIA `v1.0.0` is live-verified on **Groq** (`openai/gpt-oss-20b` and `openai/gpt-oss-120b`). Default mode is **`shadow`** (routing unchanged, zero risk); **`enforce`** is experimental pending completion of the full 94-item calibration dataset.
+
+- **Works today (live-verified on Groq):**
+  - OpenAI-compatible passthrough (`/v1/chat/completions`, `/v1/models`) with 4-leg binary-safe byte fidelity (6-turn live task with `tool_calls`, `triage_calls=1`, I9 `6/6`, exact token reconciliation `tok_in=951/951`, `tok_out=104/104`).
+  - Stage 1 free triage on Groq `openai/gpt-oss-20b` (`641.7ms`, I5 live outbound payload verified clean).
+  - Real `shadow` savings calculation (`actual_usd` vs `would_have_cost`).
+  - Live 15-task Groq benchmark (`mia bench --mode live`, see below).
+- **Verified locally (fixtures/mocks):**
+  - Anthropic passthrough (`/v1/messages`, `/v1/messages/count_tokens`, `/v1/models`), 12-case conformance matrix, 4-leg recording.
+  - Session identity (10k LRU stress), pure policy engine (22 golden cases + I7 static zero-I/O gate), watchdog escalation & 1,000-turn chaos suite, hard budgets (I6), context cap & prompt-injection defense, `GraphifyContextProvider` fallback contract, `mia init`, and `mia doctor`.
+- **Deferred / Open:**
+  - Full 94-item live calibration hit Groq's free-tier daily cap (`100 RPD` on `openai/gpt-oss-20b`; 10 scored in initial run, 8/10 exact on `smallest`, 0 malformed JSON, 0 `big/biggest -> smallest`, 94/94 I5 clean).
+  - Live Anthropic / Claude Code traffic and live Aider / OpenCode UI runs.
+  - Live Graphify plugin execution.
+
+## Measured Live Benchmark (Groq Only)
+
+`SOURCE: live | provider: Groq | models: gpt-oss-120b | 15 tasks | 2 repos`
+
+| Mode | Tasks Passed | Pass Rate | Total USD | Wall Clock |
+|---|---|---|---|---|
+| `baseline` (`reasoning_effort: high`) | 15/15 | 100.0% | `$0.0160` | `115267ms` |
+| `mia` (tiered `low`/`medium` effort + context on `big`) | 11/15 | 73.3% | `$0.0060` | `134109ms` |
+
+Measured delta on this single-shot run: `$0.0100` (`62.7%`) lower cost with `-26.7` percentage points lower pass rate (all 5 `big` tasks with context passed 5/5; 4 of 10 `medium` tasks at `low` effort without context or retry failed).
+
+Notes on method:
+- Run with `mia bench --mode live --limit 15` against Groq using `openai/gpt-oss-120b` (`gpt-oss-20b` had 7 RPD remaining on the free tier).
+- Because both baseline and MIA used `gpt-oss-120b` (a single-rung execution fallback on the two-rung Groq ladder), cost differences derive strictly from thinking-budget (`reasoning_effort`) reduction and token usage, not switching to a cheaper model family.
+- No retry/escalation loop ran during live single-shot mode. This tradeoff is why `mode: shadow` remains the default.
 
 ## Quickstart
 
@@ -18,8 +44,9 @@ Requirements: Node.js 20+ and `pnpm`.
 pnpm install
 pnpm build
 pnpm mia init
-pnpm mia doctor
-pnpm mia start
+$env:GROQ_API_KEY="your-groq-key"
+pnpm mia doctor --config mia.config.groq.example.yaml
+pnpm mia start --config mia.config.groq.example.yaml
 ```
 
 **macOS / Linux:**
@@ -27,8 +54,9 @@ pnpm mia start
 pnpm install
 pnpm build
 pnpm mia init
-pnpm mia doctor
-pnpm mia start
+export GROQ_API_KEY="your-groq-key"
+pnpm mia doctor --config mia.config.groq.example.yaml
+pnpm mia start --config mia.config.groq.example.yaml
 ```
 
 Point your coding CLI at `http://127.0.0.1:8787` (e.g. `ANTHROPIC_BASE_URL=http://127.0.0.1:8787` for Claude Code, or `http://127.0.0.1:8787/v1` for Aider / OpenCode).
@@ -50,60 +78,71 @@ CLI Client -> MIA Ingress (127.0.0.1:8787)
 
 ## Configuration
 
-Copy `mia.config.example.yaml` to `mia.config.yaml` (or run `mia init`). See `schema/mia.config.schema.json` for the full schema.
+Copy `mia.config.example.yaml` (or `mia.config.groq.example.yaml`) to `mia.config.yaml`, or run `mia init`. See `schema/mia.config.schema.json` for the full schema.
 
 ```yaml
 config_version: 1
-mode: shadow            # shadow (default) | advise | enforce
+mode: shadow            # shadow (default) | advise | enforce (experimental)
 
 triage:
   providers:
-    - id: openrouter-llama-free
-      model: meta-llama/llama-3.3-70b-instruct:free
-      api_key_env: OPENROUTER_API_KEY
+    - id: groq-gpt-oss-20b
+      model: openai/gpt-oss-20b
+      api_key_env: GROQ_API_KEY
   rotation: round_robin
   timeout_ms: 1500
   fallback_tier: medium
 
 slots:
   coder:
-    small: claude-3-5-haiku-latest
-    avg: claude-sonnet-4-20250514
-    big: claude-opus-4-20250514
+    small: openai/gpt-oss-20b
+    avg: openai/gpt-oss-120b
+    big: openai/gpt-oss-120b
   thinker:
-    trace: gemini-2.5-flash
-    light: claude-3-7-sonnet-latest
-    standard: claude-sonnet-4-20250514
-    deep: o3-mini
-    max: claude-opus-4-20250514
+    trace: openai/gpt-oss-20b
+    light: openai/gpt-oss-20b
+    standard: openai/gpt-oss-20b
+    deep: openai/gpt-oss-120b
+    max: openai/gpt-oss-120b
 
 budgets:
   per_turn_usd: 0.50
   per_session_usd: 3.00
   per_day_usd: 15.00
 
-default_model: claude-sonnet-4-20250514
+default_model: openai/gpt-oss-120b
 ```
 
 ## Commands
 
-- `mia doctor` — Validate `mia.config.yaml`, required env keys, `pricing.yaml` coverage, and slot capability guards.
+- `mia doctor` — Validate config, required env keys, `pricing.yaml` coverage, and slot capability guards.
 - `mia start` — Start the proxy strictly on `127.0.0.1:8787`.
 - `mia init` — Generate `mia.config.yaml`, `.claude/settings.json`, `.aider.conf.yml`, and `opencode.json`.
 - `mia report` — Print a Markdown cost and latency summary from the SQLite ledger.
-- `mia bench` — Run the 30-task, 3-repo benchmark harness (`--mode baseline | mia | compare`; pass `--live` for real upstream APIs).
+- `mia calibrate` — Run Stage 1 triage calibration against a human-reviewed dataset (`--input`, `--output`, `--model`, `--split`, `--delay-ms`, `--live`).
+- `mia bench` — Run the 30-task, 3-repo benchmark suite:
+  - `--mode` — `baseline | mia | compare | live` (default: `mia`; `--mode live` is an alias for `--mode compare --live`)
+  - `--live` — Use live upstream provider APIs instead of fixture replay (default: `false`)
+  - `--config` — Path to MIA YAML configuration file (default: `mia.config.yaml`)
+  - `--db` — Path to SQLite measurement ledger database (default: `./data/mia-measurement.db`)
+  - `--repo` — Filter tasks to a single repo (`auth-api | billing-ledger | cli-parser`)
+  - `--limit` — Limit number of tasks executed
+  - `-h, --help` — Show help
 
 ## Modes
 
 - `shadow` (default): Triage runs asynchronously off the critical path; routing is unchanged (`default_model`); ledger records `actual_cost` vs `would_have_cost`.
 - `advise`: Same as `shadow`, plus response headers `X-Mia-Mode`, `X-Mia-Tier`, and `X-Mia-Suggested-Tier`.
-- `enforce`: Routes `NEW_TURN` requests to tier-selected models, holds sticky tier across continuations, enables mid-turn watchdog escalation (max 2 bumps/turn), and enforces hard USD budgets.
+- `enforce` (experimental): Routes `NEW_TURN` requests to tier-selected models, holds sticky tier across continuations, enables mid-turn watchdog escalation (max 2 bumps/turn), and enforces hard USD budgets.
 
 ## Limitations
 
-- **Builtin context provider:** Uses a regex + BM25-like heuristic (`src/context/builtin.ts`), not native `tree-sitter` or `ripgrep` binaries.
-- **Same-protocol passthrough only:** Routes Anthropic-to-Anthropic and OpenAI-to-OpenAI. Cross-protocol translation (e.g. OpenAI client -> Anthropic upstream) is out of scope for v0.1/v0.2.
-- **Watchdog signal coverage:** Same-file-edit detection targets Anthropic/Claude Code tool-use shapes; OpenAI `tool_calls` degrade safely without false escalation.
+- **Anthropic path is fixture-verified only:** No live Anthropic traffic has been recorded or replayed yet.
+- **Graphify plugin contract verified against fixtures:** The real Graphify module is unconnected.
+- **Builtin context provider is regex/BM25-like:** It is not native `tree-sitter` or `ripgrep`.
+- **Watchdog signal coverage varies by client:** Same-file-edit detection targets Anthropic/Claude Code tool-use shapes; OpenAI `tool_calls` degrade safely without false escalation.
+- **Cross-protocol translation is out of scope:** Same-protocol passthrough only (Anthropic-to-Anthropic and OpenAI-to-OpenAI).
+- **Live benchmark measured on Groq only:** Single-shot run on 15 tasks across 2 repos using `openai/gpt-oss-120b`; results do not generalize to Anthropic/OpenAI pricing or multi-turn agent loops with watchdog retries.
 - **No browser UI:** CLI and YAML config only.
 
 ## Security

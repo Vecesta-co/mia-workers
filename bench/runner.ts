@@ -230,6 +230,125 @@ async function callLiveAnthropic(params: {
   };
 }
 
+async function callLiveOpenAiCompatible(params: {
+  model: string;
+  system?: unknown;
+  prompt: string;
+  maxTokens?: number;
+  reasoningEffort?: 'low' | 'medium' | 'high';
+}): Promise<{
+  text: string;
+  usage: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+    thinking: number;
+  };
+  latencyMs: number;
+}> {
+  const apiKey =
+    process.env.GROQ_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error(
+      'GROQ_API_KEY or OPENAI_API_KEY is required when running mia bench --live with OpenAI-compatible models.',
+    );
+  }
+  const baseUrl = (
+    process.env.OPENAI_UPSTREAM_URL?.trim() || 'https://api.groq.com/openai/v1'
+  ).replace(/\/+$/, '');
+  const endpoint = baseUrl.endsWith('/v1')
+    ? `${baseUrl}/chat/completions`
+    : `${baseUrl}/v1/chat/completions`;
+
+  const messages: Array<{ role: string; content: string }> = [];
+  if (typeof params.system === 'string' && params.system.length > 0) {
+    messages.push({ role: 'system', content: params.system });
+  }
+  messages.push({ role: 'user', content: params.prompt });
+
+  const payload: Record<string, unknown> = {
+    model: params.model,
+    max_tokens: params.maxTokens ?? 1536,
+    messages,
+  };
+  if (
+    params.model.toLowerCase().includes('gpt-oss') &&
+    params.reasoningEffort
+  ) {
+    payload.reasoning_effort = params.reasoningEffort;
+  }
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const start = performance.now();
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const latencyMs = Math.max(1, Math.round(performance.now() - start));
+
+    if (res.status === 429 && attempt < 2) {
+      const ra = res.headers.get('retry-after');
+      const parsed = ra ? Number(ra) : Number.NaN;
+      const waitMs =
+        Number.isFinite(parsed) && parsed > 0
+          ? Math.min(Math.ceil(parsed * 1000) + 1000, 65_000)
+          : 15_000;
+      await new Promise((r) => setTimeout(r, waitMs));
+      continue;
+    }
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Live upstream failed (${res.status}): ${errText}`);
+    }
+
+    const json = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string | null } }>;
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        prompt_tokens_details?: { cached_tokens?: number };
+      };
+    };
+    const text = json.choices?.[0]?.message?.content ?? '';
+    return {
+      text,
+      usage: {
+        input: json.usage?.prompt_tokens ?? 0,
+        output: json.usage?.completion_tokens ?? 0,
+        cacheRead: json.usage?.prompt_tokens_details?.cached_tokens ?? 0,
+        cacheWrite: 0,
+        thinking: 0,
+      },
+      latencyMs,
+    };
+  }
+
+  throw new Error('Live upstream failed after 429 retries.');
+}
+
+function shouldUseOpenAiLive(model: string): boolean {
+  const m = model.toLowerCase();
+  if (m.includes('gpt-oss') || m.includes('groq') || m.startsWith('llama')) {
+    return true;
+  }
+  return Boolean(
+    !process.env.ANTHROPIC_API_KEY?.trim() &&
+      (process.env.GROQ_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim()),
+  );
+}
+
+function effortForTier(tier: Tier | 'frontier'): 'low' | 'medium' | 'high' {
+  if (tier === 'frontier' || tier === 'biggest') return 'high';
+  if (tier === 'big') return 'medium';
+  return 'low';
+}
+
 function applyLivePatchFromResponse(
   workspaceDir: string,
   responseText: string,
@@ -283,14 +402,23 @@ async function runSingleMode(
   }
 
   const sessionStore = new SessionStore();
-  const keypool = new FreeProviderKeypool([
-    {
-      id: 'bench-triage',
-      provider: 'openrouter',
-      model: config.triage.providers[0].model,
-      apiKey: process.env.OPENROUTER_API_KEY?.trim() || 'bench-fixture-key',
-    },
-  ]);
+  const triageProv = config.triage.providers[0];
+  const triageKind = triageProv.id.toLowerCase().includes('groq')
+    ? 'groq'
+    : triageProv.id.toLowerCase().includes('nvidia')
+      ? 'nvidia'
+      : 'openrouter';
+  const keypool = new FreeProviderKeypool(
+    [
+      {
+        id: triageProv.id,
+        provider: triageKind,
+        model: triageProv.model,
+        apiKey: process.env[triageProv.api_key_env]?.trim() || 'bench-fixture-key',
+      },
+    ],
+    { cooldown429Ms: 2_000 },
+  );
 
   const taskRows: BenchTaskRow[] = [];
   let totalUsd = 0;
@@ -318,10 +446,16 @@ async function runSingleMode(
       try {
         if (mode === 'baseline') {
           if (driver === 'live') {
-            const liveRes = await callLiveAnthropic({
-              model: frontierModel,
-              prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
-            });
+            const liveRes = shouldUseOpenAiLive(frontierModel)
+              ? await callLiveOpenAiCompatible({
+                  model: frontierModel,
+                  prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
+                  reasoningEffort: 'high',
+                })
+              : await callLiveAnthropic({
+                  model: frontierModel,
+                  prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
+                });
             tokIn = liveRes.usage.input;
             tokOut = liveRes.usage.output;
             tokCacheRead = liveRes.usage.cacheRead;
@@ -415,12 +549,19 @@ async function runSingleMode(
             },
             async (execReq) => {
               if (driver === 'live') {
-                const liveRes = await callLiveAnthropic({
-                  model: execReq.model,
-                  system: execReq.system,
-                  prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
-                  thinkingConfig: execReq.thinking_config,
-                });
+                const liveRes = shouldUseOpenAiLive(execReq.model)
+                  ? await callLiveOpenAiCompatible({
+                      model: execReq.model,
+                      system: execReq.system,
+                      prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
+                      reasoningEffort: effortForTier(execReq.meta?.tier as Tier | undefined ?? 'medium'),
+                    })
+                  : await callLiveAnthropic({
+                      model: execReq.model,
+                      system: execReq.system,
+                      prompt: `${task.prompt}\nReturn file updates as === FILE: path === blocks.`,
+                      thinkingConfig: execReq.thinking_config,
+                    });
                 applyLivePatchFromResponse(workspaceDir, liveRes.text, task);
                 capturedLiveUsage = liveRes.usage;
                 return {

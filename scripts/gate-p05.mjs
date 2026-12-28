@@ -157,7 +157,10 @@ check(12, 'Zero percentage-savings claims in docs', () => {
     assert(!/56\.4%|%\s*saved|savings:\s*\d+/i.test(content), `unverified savings claim in ${f}`);
   }
   const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
-  assert(/cost savings:\*{0,2}\s*not yet measured\./i.test(readme), 'README missing honest savings notice');
+  const hasHonestNotice =
+    /cost savings:\*{0,2}\s*not yet measured\./i.test(readme) ||
+    /SOURCE:\s*live\s*\|\s*provider:/i.test(readme);
+  assert(hasHonestNotice, 'README missing honest savings notice or SOURCE: live provenance banner');
   return `${mdFiles.length} root markdown files clean`;
 });
 

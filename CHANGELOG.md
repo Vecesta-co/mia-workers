@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.0] — 2026-12-28
+
+### Final Phase — Live Verification on Groq
+- Verified live 6-turn OpenAI-compatible multi-turn task (`conformance/live-openai.test.ts`) through MIA -> Groq with 4-leg binary-safe byte fidelity, `triage_calls=1`, I9 `6/6`, exact token reconciliation (`951/951` in, `104/104` out), and real shadow savings (`actual_usd=$0.000404`, `would_have_usd=$0.000237`).
+- Added Groq/OpenAI-compatible `--live` support and provenance banner to `bench/runner.ts` and `src/cli/bench.ts`.
+- Ran live 15-task Groq benchmark (`openai/gpt-oss-120b`, 2 repos): baseline `15/15` (`$0.0160`) vs MIA `11/15` (`$0.0060`, `62.7%` lower cost / `-26.7pp` pass rate). Kept `mode: shadow` as default.
+- Audited `pricing.yaml` against live Groq catalog (`GET /openai/v1/models`), removed unpriced/deprecated models, added `source` and `retrieved_at`.
+- Built `mia calibrate` (`src/cli/calibrate.ts`) and human-reviewed 94-item dataset (`calibration/labels.reviewed.json`) with 3-subset reporting (`override-fired`, `model-judged`, `overall`). Documented Groq free-tier `100 RPD` cap blocking full 94-item live completion.
+- Fixed `mia bench --help` (enabled clean subcommand help and added `--mode live` alias for `--mode compare --live`).
+- Finalized `README.md`, `STATUS.md`, and `FINAL_EVIDENCE.md` with honest limitations and zero unverified claims.
+
 ## [0.2.0-rc.1] — 2026-12-18
 
 ### P10 — Benchmark, Repo Polish & Release Candidate

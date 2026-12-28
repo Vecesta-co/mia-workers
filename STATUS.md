@@ -1,21 +1,20 @@
 # MIA Implementation & Verification Status
 
-P0.5 repo gate: PASS — see GATE_EVIDENCE.md
-
-This file tracks the honest engineering state of each module in MIA.
-"Implemented" means code exists in `src/`. "Verified" means audited and tested against real edge cases. "Gate passed" means the phase gate in the Phase Plan has been executed and signed off.
+P0.5 repo gate: PASS — see `GATE_EVIDENCE.md`
+Release: `v1.0.0` (live-verified on Groq) — see `FINAL_EVIDENCE.md`
 
 | Module | Path | Implemented | Verified | Gate Passed | Notes |
 |---|---|---|---|---|---|
-| Config & Doctor | `src/config/`, `src/cli/index.ts` | Yes | Partial | — | Schema + `mia doctor` env/pricing/capability checks run; not yet tested against live providers. | 
-| Canonical Types | `src/canonical/types.ts` | Yes | Partial | — | `MiaRequest`, `MiaResponse`, and `MiaUsage` implemented (P1); full cross-adapter round-trip pending P8. |
-| Anthropic Ingress & Tee | `src/ingress/server.ts`, `src/adapters/anthropic/`, `src/upstream/anthropic.ts` | Yes | No | — | Loopback bind (`127.0.0.1:8787`) enforced; live Claude Code replay pending P1. |
-| Ledger & Cost | `src/ledger/`, `pricing.yaml`, `src/cli/report.ts` | Yes | Partial | — | 6 hand-computed cost tests + I9 1:1 reconciliation pass; live ±2% dashboard check OPEN (see `P2_EVIDENCE.md`). |
-| Session Identity | `src/session/` | Yes | Yes | P3 | Edge cases (7/7), turn detection, 10k-session stress (`p95 < 5ms`), and cross-format consistency verified (see `P3_EVIDENCE.md`). |
-| Stage 1 Free Triage | `src/triage/` | Yes | Yes (A–E) | P4 / L1 | Redactor stress, I5 fail-safe guard, keypool & scorer verified; live round-trip (P4.E) PASS on Groq `openai/gpt-oss-20b` (`641.7ms`, I5 live payload verified; see `L1_EVIDENCE.md`). |
-| Pure Policy Engine | `src/policy/` | Yes | Yes | P5 | 22 golden cases, 1000x determinism, `mapTier` (monotonic ladder), `translateThinking`, capability guards, and I7 zero-I/O static gate verified (see `P5_EVIDENCE.md`). |
-| Pipeline & Shadow Mode | `src/core/pipeline.ts`, `src/core/modes.ts`, `src/ingress/server.ts` | Yes | Yes | P6 | Wired into ingress (`shadow`/`advise`/`enforce`), byte-fidelity preserved, `CONTINUATION p95=0.193ms`, `NEW_TURN p95=0.774ms`; live savings DEFERRED (see `P6_EVIDENCE.md`). |
-| Watchdog & Budgets | `src/watchdog/`, `src/core/budgets.ts` | Yes | Yes | P7 | I8 monotonicity, de-escalation, SQLite-seeded hard budgets (I6), ingress wiring, and 1000-turn chaos (`91ms`, 0 oscillation) verified; live enforce+escalation depends on deferred free triage key (see `P7_EVIDENCE.md`). |
-| OpenAI & `_template` | `src/adapters/openai/`, `src/adapters/_template/`, `src/upstream/openai.ts` | Yes | Yes | P8 | `/v1/chat/completions` wired to pipeline + tee + I9; `_template` conformance harness added; live Aider/OpenCode DEFERRED (see `P8_EVIDENCE.md`). |
-| Context Providers | `src/context/` | Yes | Yes | P9 | Builtin (regex/BM25-like heuristic), hard cap recount, injection defense (`UNTRUSTED DATA`), 500-file `p95 < 200ms`, and Graphify plugin fallback verified; live Graphify DEFERRED (see `P9_EVIDENCE.md`). |
-| Benchmark & Release | `src/cli/bench.ts`, `src/cli/init.ts`, `bench/`, `.github/workflows/ci.yml` | Yes | Yes | P10 | Fixture bench (`SOURCE: fixture`), `mia init`/`doctor`, `pnpm` CI, `npm pack` (`mia-router@0.2.0-rc.1`), and `README.md` verified; live `mia bench --mode live` DEFERRED (see `P10_EVIDENCE.md`). |
+| Config & Doctor | `src/config/`, `src/cli/index.ts` | Yes | Yes | P0.5 / L1 / L2 | Schema + `mia doctor` verified on Groq config (`openai/gpt-oss-20b`/`120b`) and `mia bench --help` aligned with `README.md`. |
+| Canonical Types | `src/canonical/types.ts` | Yes | Yes | P1 / P8 | `MiaRequest`, `MiaResponse`, `MiaUsage` verified across Anthropic (fixture) and OpenAI (live Groq). |
+| Anthropic Ingress & Tee | `src/ingress/server.ts`, `src/adapters/anthropic/`, `src/upstream/anthropic.ts` | Yes | Fixture only | P1 (local) | 12-case matrix + 4-leg recording verified locally; live Anthropic traffic OPEN. |
+| Ledger & Cost | `src/ledger/`, `pricing.yaml`, `src/cli/report.ts` | Yes | Yes (tokens) | P2 / L2 | Audited Groq pricing (`source`/`retrieved_at`), 6 known-answer tests, I9 1:1 reconciliation, live Groq token reconciliation exact (`951/951` in, `104/104` out). Dollar ±2% dashboard check N/A on free tier. |
+| Session Identity | `src/session/` | Yes | Yes | P3 | 7 edge cases, system-only turns, 10k-session stress (`p95 < 5ms`), cross-format consistency. |
+| Stage 1 Free Triage | `src/triage/` | Yes | Yes (A–E) | P4 / L1 | Redactor stress, I5 fail-safe guard, live Groq round-trip (`641.7ms`, I5 outbound clean). |
+| Triage Calibration | `src/cli/calibrate.ts`, `calibration/` | Yes | Partial | L2 OPEN | Harness + reviewed 94-item dataset ready; hit Groq free-tier `100 RPD` cap (10 scored in initial run: 8/10 exact on `smallest`, 0 malformed JSON, 0 `big/biggest -> smallest`, 94/94 I5 clean). Full 94-item run deferred until daily quota resets; `mode: shadow` stays default. |
+| Pure Policy Engine | `src/policy/` | Yes | Yes | P5 | 22 golden cases, 1,000x determinism, `mapTier`, `translateThinking`, capability guards, I7 static zero-I/O gate. |
+| Pipeline & Shadow Mode | `src/core/pipeline.ts`, `src/core/modes.ts`, `src/ingress/server.ts` | Yes | Yes | P6 / Final | Byte-fidelity preserved, `CONTINUATION p95=0.193ms`; live Groq shadow session measured (`actual_usd=$0.000404`, `would_have_usd=$0.000237`). |
+| Watchdog & Budgets | `src/watchdog/`, `src/core/budgets.ts` | Yes | Yes | P7 | I8 monotonicity, de-escalation, SQLite hard budgets (I6), 1,000-turn chaos (`0` oscillation). OpenAI `tool_calls` degrade safely. |
+| OpenAI & `_template` | `src/adapters/openai/`, `src/adapters/_template/`, `src/upstream/openai.ts` | Yes | Yes (scripted) | P8 / Final | Live 6-turn scripted OpenAI task via MIA -> Groq passed (4-leg byte fidelity, `triage_calls=1`, I9 `6/6`). Aider/OpenCode UI runs remain untested. |
+| Context Providers | `src/context/` | Yes | Partial | P9 (local) | Builtin is regex/BM25-like (not `tree-sitter`/`ripgrep`); cap recount, injection defense, 500-file `p95 < 200ms`, and Graphify fallback verified. Real Graphify module unconnected. |
+| Benchmark & Release | `src/cli/bench.ts`, `src/cli/init.ts`, `bench/`, `.github/workflows/ci.yml` | Yes | Yes | P10 / Final | Live 15-task Groq bench completed (`baseline` 15/15 `$0.0160` vs `mia` 11/15 `$0.0060`, `-62.7%` cost / `-26.7pp` pass rate). CI (`pnpm`, ubuntu+windows), `pnpm pack`, and stranger test verified. |

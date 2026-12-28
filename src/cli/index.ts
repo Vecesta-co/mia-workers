@@ -14,6 +14,7 @@ import { validatePolicyGuards } from '../policy/guards.js';
 import { SessionStore } from '../session/store.js';
 import { FreeProviderKeypool, type FreeProviderKind } from '../triage/keypool.js';
 import { runBenchCli } from './bench.js';
+import { runCalibrateCli } from './calibrate.js';
 import { runInitCli } from './init.js';
 import { runReport } from './report.js';
 
@@ -99,6 +100,11 @@ export function runDoctor(
 
   for (const { label, model } of configuredModels) {
     const provider = getProviderForModel(model);
+    const isGroqHosted =
+      model.toLowerCase().startsWith('openai/gpt-oss-') && Boolean(env.GROQ_API_KEY?.trim());
+    if (isGroqHosted) {
+      continue;
+    }
     const envVar = PROVIDER_ENV_KEY[provider];
     if (envVar && !checkedEnvVars.has(envVar)) {
       checkedEnvVars.add(envVar);
@@ -291,14 +297,14 @@ export async function runCli(
     )
     .command(
       'bench',
-      'Run 30-task 3-repo benchmark suite under baseline or mia routing',
+      'Run 30-task 3-repo benchmark suite under baseline, mia, compare, or live routing',
       (cmd) =>
         cmd
           .option('mode', {
             type: 'string',
-            choices: ['baseline', 'mia', 'compare'] as const,
+            choices: ['baseline', 'mia', 'compare', 'live'] as const,
             default: 'mia',
-            description: 'Benchmark routing mode: baseline | mia | compare',
+            description: 'Benchmark mode: baseline | mia | compare | live (alias for --mode compare --live)',
           })
           .option('live', {
             type: 'boolean',
@@ -319,15 +325,72 @@ export async function runCli(
             description: 'Limit number of tasks executed',
           }),
       async (args) => {
+        if (argv.includes('--help') || argv.includes('-h')) {
+          return;
+        }
         handledCommand = true;
+        const rawMode = args.mode as 'baseline' | 'mia' | 'compare' | 'live';
+        const isLive = Boolean(args.live) || rawMode === 'live';
+        const resolvedMode: 'baseline' | 'mia' | 'compare' =
+          rawMode === 'live' ? 'compare' : rawMode;
         exitCode = await runBenchCli(
           {
-            mode: args.mode as 'baseline' | 'mia' | 'compare',
-            live: Boolean(args.live),
+            mode: resolvedMode,
+            live: isLive,
             db: String(args.db),
             config: args.config ? String(args.config) : undefined,
             repo: args.repo ? String(args.repo) : undefined,
             limit: args.limit !== undefined ? Number(args.limit) : undefined,
+          },
+          io,
+        );
+      },
+    )
+    .command(
+      'calibrate',
+      'Run live Stage 1 triage calibration against a human-reviewed dataset',
+      (cmd) =>
+        cmd
+          .option('input', {
+            type: 'string',
+            default: 'calibration/labels.reviewed.json',
+            description: 'Path to human-reviewed calibration labels JSON',
+          })
+          .option('output', {
+            type: 'string',
+            default: 'calibration/results.json',
+            description: 'Path to save calibration results JSON',
+          })
+          .option('model', {
+            type: 'string',
+            default: 'openai/gpt-oss-20b',
+            description: 'Groq triage model id',
+          })
+          .option('split', {
+            type: 'string',
+            choices: ['all', 'dev', 'holdout'] as const,
+            default: 'all',
+            description: 'Dataset split to run: all | dev | holdout',
+          })
+          .option('delay-ms', {
+            type: 'number',
+            default: 250,
+            description: 'Delay between sequential triage calls (ms)',
+          })
+          .option('live', {
+            type: 'boolean',
+            default: true,
+            description: 'Execute live triage calls against Groq',
+          }),
+      async (args) => {
+        handledCommand = true;
+        exitCode = await runCalibrateCli(
+          {
+            input: String(args.input),
+            output: String(args.output),
+            model: String(args.model),
+            split: args.split as 'all' | 'dev' | 'holdout',
+            delayMs: Number(args.delayMs),
           },
           io,
         );
@@ -357,14 +420,46 @@ export async function runCli(
         exitCode = 0;
       },
     )
-    .demandCommand(1, 'Specify a command: init | doctor | start | bench | report')
+    .demandCommand(1, 'Specify a command: init | doctor | start | bench | calibrate | report')
     .strict()
     .help(false)
     .version(false)
+    .option('help', {
+      alias: 'h',
+      type: 'boolean',
+      default: false,
+      description: 'Show help',
+    })
     .exitProcess(false)
     .fail((msg, err) => {
       parseErrorMessage = err ? err.message : msg;
     });
+
+  if (argv.includes('--help') || argv.includes('-h')) {
+    if (argv[0] === 'bench') {
+      io.stdout(
+        [
+          'Usage: mia bench [options]',
+          '',
+          'Run the 30-task, 3-repo benchmark suite under baseline, mia, compare, or live routing.',
+          '',
+          'Options:',
+          '  --mode     Benchmark mode: baseline | mia | compare | live (default: mia)',
+          '             (--mode live is an alias for --mode compare --live)',
+          '  --live     Use live upstream provider APIs instead of fixture replay (default: false)',
+          '  --config   Path to MIA YAML configuration file (default: mia.config.yaml)',
+          '  --db       Path to SQLite measurement ledger database (default: ./data/mia-measurement.db)',
+          '  --repo     Filter tasks to a single repo (auth-api | billing-ledger | cli-parser)',
+          '  --limit    Limit number of tasks executed',
+          '  -h, --help Show help',
+        ].join('\n'),
+      );
+      return 0;
+    }
+    const helpText = await parser.getHelp();
+    io.stdout(helpText);
+    return 0;
+  }
 
   await parser.parseAsync();
 

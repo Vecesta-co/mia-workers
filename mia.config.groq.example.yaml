@@ -1,7 +1,15 @@
 # yaml-language-server: $schema=./schema/mia.config.schema.json
-# Groq-backed MIA configuration example.
+# Groq-backed MIA configuration example (audited 2026-12-18).
 # Set OPENAI_UPSTREAM_URL=https://api.groq.com/openai/v1 and GROQ_API_KEY in your environment
 # for OpenAI-compatible passthrough + Stage 1 Groq triage.
+#
+# NOTE: On Groq, the coder ladder currently has only TWO priced GA rungs:
+#   - small: openai/gpt-oss-20b
+#   - avg/big: openai/gpt-oss-120b
+# Cost savings on this two-rung ladder come mainly from thinking-budget reduction
+# rather than wide model-tier price spreads.
+# qwen/qwen3.8-27b is preview-only and excluded from default slots.
+# llama-3.1-8b-instant / llama-3.3-70b-versatile have no public per-token rate ("Contact Sales").
 config_version: 1
 mode: shadow
 
@@ -10,8 +18,8 @@ triage:
     - id: groq-gpt-oss-20b
       model: openai/gpt-oss-20b
       api_key_env: GROQ_API_KEY
-    - id: groq-qwen3-27b
-      model: qwen/qwen3.8-27b
+    - id: groq-gpt-oss-120b
+      model: openai/gpt-oss-120b
       api_key_env: GROQ_API_KEY
   rotation: round_robin
   timeout_ms: 1500
@@ -19,15 +27,15 @@ triage:
 
 slots:
   coder:
-    small: llama-3.1-8b-instant
-    avg: qwen/qwen3.8-27b
-    big: llama-3.3-70b-versatile
+    small: openai/gpt-oss-20b
+    avg: openai/gpt-oss-120b
+    big: openai/gpt-oss-120b
   thinker:
-    trace: qwen/qwen3.8-27b
-    light: qwen/qwen3.8-27b
-    standard: qwen/qwen3.8-27b
-    deep: qwen/qwen3.8-27b
-    max: qwen/qwen3.8-27b
+    trace: openai/gpt-oss-20b
+    light: openai/gpt-oss-20b
+    standard: openai/gpt-oss-20b
+    deep: openai/gpt-oss-120b
+    max: openai/gpt-oss-120b
 
 tiers:
   smallest:
@@ -68,4 +76,4 @@ budgets:
   per_session_usd: 3.00
   per_day_usd: 15.00
 
-default_model: llama-3.3-70b-versatile
+default_model: openai/gpt-oss-120b

@@ -62,34 +62,23 @@ models:
     cache_write_per_1m: 0.1875
     thinking_per_1m: 3.50
 
-  # Groq models (official GroqCloud pricing)
-  llama-3.1-8b-instant:
-    input_per_1m: 0.05
-    output_per_1m: 0.08
-    cache_read_per_1m: 0.05
-    cache_write_per_1m: 0.05
-    thinking_per_1m: 0.08
+  # Groq models — audited against GET https://api.groq.com/openai/v1/models on 2026-12-18.
+  # UNPRICED (no public per-token rate / "Contact Sales" on GroqCloud — deliberately omitted so cost_usd=NULL + warning):
+  #   - llama-3.1-8b-instant
+  #   - llama-3.3-70b-versatile
+  # REMOVED (absent from live Groq catalog on 2026-12-18):
+  #   - qwen/qwen3-32b
 
-  llama-3.3-70b-versatile:
-    input_per_1m: 0.59
-    output_per_1m: 0.79
-    cache_read_per_1m: 0.59
-    cache_write_per_1m: 0.59
-    thinking_per_1m: 0.79
-
-  qwen/qwen3-32b:
-    input_per_1m: 0.29
-    output_per_1m: 0.59
-    cache_read_per_1m: 0.29
-    cache_write_per_1m: 0.29
-    thinking_per_1m: 0.59
-
+  # PREVIEW-ONLY (do not assign to default config slots)
   qwen/qwen3.8-27b:
     input_per_1m: 0.80
     output_per_1m: 4.00
     cache_read_per_1m: 0.80
     cache_write_per_1m: 0.80
     thinking_per_1m: 4.00
+    source: "https://groq.com/pricing"
+    retrieved_at: "2026-12-18"
+    preview_only: true
 
   openai/gpt-oss-20b:
     input_per_1m: 0.17
@@ -97,6 +86,8 @@ models:
     cache_read_per_1m: 0.09
     cache_write_per_1m: 0.17
     thinking_per_1m: 0.36
+    source: "https://groq.com/pricing"
+    retrieved_at: "2026-12-18"
 
   openai/gpt-oss-120b:
     input_per_1m: 0.33
@@ -104,3 +95,5 @@ models:
     cache_read_per_1m: 0.17
     cache_write_per_1m: 0.33
     thinking_per_1m: 0.71
+    source: "https://groq.com/pricing"
+    retrieved_at: "2026-12-18"

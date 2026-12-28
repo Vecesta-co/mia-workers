@@ -25,6 +25,25 @@ function formatSingleRunLine(res: BenchSingleRunResult): string {
   ].join(' | ');
 }
 
+function formatProvenanceBanner(result: BenchRunnerOutput): string {
+  const sample = result.mia ?? result.baseline;
+  if (!sample) return '';
+  if (sample.driver === 'live') {
+    const modelsUsed = Array.from(
+      new Set([...(result.baseline?.tasks ?? []), ...(result.mia?.tasks ?? [])].map((t) => t.model)),
+    );
+    const provider =
+      modelsUsed.some((m) => m.includes('gpt-oss')) || Boolean(process.env.GROQ_API_KEY)
+        ? 'Groq'
+        : 'Anthropic';
+    const shortModels = modelsUsed
+      .map((m) => m.replace(/^openai\//, ''))
+      .join('/');
+    return `SOURCE: live | provider: ${provider} | models: ${shortModels} | ${sample.taskCount} tasks | ${sample.repoCount} repos`;
+  }
+  return `SOURCE: fixture | ${sample.taskCount} tasks | ${sample.repoCount} repos`;
+}
+
 export async function runBenchCli(
   options: BenchCliOptions,
   io: { stdout: (line: string) => void; stderr: (line: string) => void },
@@ -39,6 +58,10 @@ export async function runBenchCli(
       limit: options.limit,
     });
 
+    const banner = formatProvenanceBanner(result);
+    if (banner) {
+      io.stdout(banner);
+    }
     if (result.baseline) {
       io.stdout(formatSingleRunLine(result.baseline));
     }

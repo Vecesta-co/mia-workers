@@ -1,0 +1,942 @@
+{
+  "reviewed_by": "project-manager",
+  "reviewed_at": "2026-12-28",
+  "items": [
+    {
+      "id": "s01",
+      "split": "dev",
+      "prompt": "Fix the typo 'recieve' -> 'receive' in the README.",
+      "expected_tier": "smallest",
+      "rationale": "Single-word spelling fix.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s02",
+      "split": "dev",
+      "prompt": "Rename local variable x to count inside a 5-line helper function.",
+      "expected_tier": "smallest",
+      "rationale": "Local variable rename.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s03",
+      "split": "dev",
+      "prompt": "Add a missing trailing newline to package.json.",
+      "expected_tier": "smallest",
+      "rationale": "Formatting-only edit.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s04",
+      "split": "dev",
+      "prompt": "Change log level comment from 'debug' to 'info' in config example.",
+      "expected_tier": "smallest",
+      "rationale": "Single comment update.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s05",
+      "split": "dev",
+      "prompt": "Remove an unused import line from src/utils/format.ts.",
+      "expected_tier": "smallest",
+      "rationale": "Dead import cleanup.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s06",
+      "split": "dev",
+      "prompt": "Sort the keys alphabetically in a small JSON fixture file.",
+      "expected_tier": "smallest",
+      "rationale": "Mechanical key ordering.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s07",
+      "split": "dev",
+      "prompt": "Update copyright year from 2025 to 2026 in LICENSE.",
+      "expected_tier": "smallest",
+      "rationale": "One-character year bump.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s08",
+      "split": "dev",
+      "prompt": "Fix a broken markdown link anchor in CONTRIBUTING.md.",
+      "expected_tier": "smallest",
+      "rationale": "Single doc link fix.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s09",
+      "split": "dev",
+      "prompt": "Add *.tmp to .gitignore.",
+      "expected_tier": "smallest",
+      "rationale": "One-line ignore entry.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s10",
+      "split": "dev",
+      "prompt": "Change default string label from 'OK' to 'Done' in a CLI message.",
+      "expected_tier": "smallest",
+      "rationale": "Single literal tweak.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s11",
+      "split": "dev",
+      "prompt": "Delete a stray console.log('here') left in a utility file.",
+      "expected_tier": "smallest",
+      "rationale": "Single-line debug removal.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s12",
+      "split": "holdout",
+      "prompt": "Fix capitalization of 'TypeScript' in a doc heading.",
+      "expected_tier": "smallest",
+      "rationale": "Trivial doc casing fix.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s13",
+      "split": "holdout",
+      "prompt": "Add a blank line between two exported constants for readability.",
+      "expected_tier": "smallest",
+      "rationale": "Whitespace-only edit.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s14",
+      "split": "holdout",
+      "prompt": "Change a test description string from 'works' to 'returns sum'.",
+      "expected_tier": "smallest",
+      "rationale": "Test label edit only.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s15",
+      "split": "holdout",
+      "prompt": "Remove duplicate entry '*.log' from .gitignore.",
+      "expected_tier": "smallest",
+      "rationale": "Single duplicate line.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s16",
+      "split": "holdout",
+      "prompt": "Fix missing period at end of a JSDoc comment.",
+      "expected_tier": "smallest",
+      "rationale": "Punctuation comment fix.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s17",
+      "split": "holdout",
+      "prompt": "Update example port comment from 3000 to 8787 in .env.example.",
+      "expected_tier": "smallest",
+      "rationale": "Single comment value.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s18",
+      "split": "holdout",
+      "prompt": "Rename a local boolean flag 'f' to 'isValid' inside one function.",
+      "expected_tier": "smallest",
+      "rationale": "Tiny local rename.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm01",
+      "split": "dev",
+      "prompt": "Write a unit test for clamp(value, min, max) covering bounds.",
+      "expected_tier": "small",
+      "rationale": "Single straightforward test.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm02",
+      "split": "dev",
+      "prompt": "Add a null check in formatUserName(user) returning 'Anonymous'.",
+      "expected_tier": "small",
+      "rationale": "Small guard clause.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm03",
+      "split": "dev",
+      "prompt": "Implement a pure slugify(title) helper using regex.",
+      "expected_tier": "small",
+      "rationale": "Small self-contained helper.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm04",
+      "split": "dev",
+      "prompt": "Add a --verbose boolean flag to a single CLI subcommand.",
+      "expected_tier": "small",
+      "rationale": "Minor CLI option addition.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm05",
+      "split": "dev",
+      "prompt": "Convert a callback-based sleep helper to return a Promise.",
+      "expected_tier": "small",
+      "rationale": "Small single-function refactor.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm06",
+      "split": "dev",
+      "prompt": "Add input trimming before validating an email string.",
+      "expected_tier": "small",
+      "rationale": "Small validation tweak.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm07",
+      "split": "dev",
+      "prompt": "Write a formatBytes(n) utility supporting B, KB, MB, GB.",
+      "expected_tier": "small",
+      "rationale": "Routine formatting function.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm08",
+      "split": "dev",
+      "prompt": "Fix an off-by-one error in a pagination slice calculation.",
+      "expected_tier": "small",
+      "rationale": "Isolated boundary bug.",
+      "risk_flags": [],
+      "needs_repo_context": false,
+      "borderline": true
+    },
+    {
+      "id": "sm09",
+      "split": "dev",
+      "prompt": "Export an existing internal TypeScript interface from index.ts.",
+      "expected_tier": "small",
+      "rationale": "Small API surface tweak.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm10",
+      "split": "dev",
+      "prompt": "Add a case-insensitive option to a simple string contains helper.",
+      "expected_tier": "small",
+      "rationale": "Minor option on one function.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm11",
+      "split": "dev",
+      "prompt": "Replace var with const/let in one 40-line legacy script.",
+      "expected_tier": "small",
+      "rationale": "Mechanical modernization.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm12",
+      "split": "holdout",
+      "prompt": "Add a debounce(fn, ms) helper with TypeScript generics.",
+      "expected_tier": "small",
+      "rationale": "Common self-contained utility.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm13",
+      "split": "holdout",
+      "prompt": "Sort search results by timestamp descending before returning.",
+      "expected_tier": "small",
+      "rationale": "Small single-line logic addition.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm14",
+      "split": "holdout",
+      "prompt": "Add a fallback default value when reading an optional YAML field.",
+      "expected_tier": "small",
+      "rationale": "Simple default handling.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm15",
+      "split": "holdout",
+      "prompt": "Write a parameterized test covering 5 date format strings.",
+      "expected_tier": "small",
+      "rationale": "Routine unit test addition.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm16",
+      "split": "holdout",
+      "prompt": "Handle empty array input cleanly in average(nums).",
+      "expected_tier": "small",
+      "rationale": "Small edge-case guard.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm17",
+      "split": "holdout",
+      "prompt": "Add a 'format' column to an existing CLI markdown table.",
+      "expected_tier": "small",
+      "rationale": "Minor output formatting.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "sm18",
+      "split": "holdout",
+      "prompt": "Deduplicate an array of strings preserving insertion order.",
+      "expected_tier": "small",
+      "rationale": "Small pure utility.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m01",
+      "split": "dev",
+      "prompt": "Add a new 'report --json' output mode alongside markdown with unit tests.",
+      "expected_tier": "medium",
+      "rationale": "Feature across CLI, formatter, and tests.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m02",
+      "split": "dev",
+      "prompt": "Refactor HTTP retry helper to support exponential backoff with jitter and AbortSignal.",
+      "expected_tier": "medium",
+      "rationale": "Moderate concurrency/timing logic.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m03",
+      "split": "dev",
+      "prompt": "Implement CSV export for a report table handling quoting and embedded commas.",
+      "expected_tier": "medium",
+      "rationale": "Multiple edge cases in one module.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m04",
+      "split": "dev",
+      "prompt": "Add Zod validation and actionable error hints for a new config subsection.",
+      "expected_tier": "medium",
+      "rationale": "Schema + loader + tests.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m05",
+      "split": "dev",
+      "prompt": "Implement an LRU cache with TTL expiry and eviction counters.",
+      "expected_tier": "medium",
+      "rationale": "Classic data structure with invariants.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m06",
+      "split": "dev",
+      "prompt": "Add structured error codes to the API response helper and update callers in 3 files.",
+      "expected_tier": "medium",
+      "rationale": "Localized multi-file update.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m07",
+      "split": "dev",
+      "prompt": "Debug a flaky async test caused by an unresolved timer in vitest.",
+      "expected_tier": "medium",
+      "rationale": "Async diagnosis and cleanup.",
+      "risk_flags": [],
+      "needs_repo_context": false,
+      "borderline": true
+    },
+    {
+      "id": "m08",
+      "split": "dev",
+      "prompt": "Add streaming SSE parser support for multi-line data fields.",
+      "expected_tier": "medium",
+      "rationale": "Protocol edge-case handling.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m09",
+      "split": "dev",
+      "prompt": "Refactor duplicate header-filtering logic into a shared helper used by two adapters.",
+      "expected_tier": "medium",
+      "rationale": "Targeted cross-file refactor.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m10",
+      "split": "dev",
+      "prompt": "Implement token-bucket rate limiting for outbound CLI requests.",
+      "expected_tier": "medium",
+      "rationale": "Stateful algorithm module.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m11",
+      "split": "dev",
+      "prompt": "Improve the markdown report table sorting and add p50/p95 latency columns.",
+      "expected_tier": "medium",
+      "rationale": "Stats + formatting + tests.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m12",
+      "split": "holdout",
+      "prompt": "Add support for reading configuration from either YAML or JSON based on extension.",
+      "expected_tier": "medium",
+      "rationale": "Multi-format loader with tests.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m13",
+      "split": "holdout",
+      "prompt": "Fix a subtle bug where cached entries refresh recency without checking expiry first.",
+      "expected_tier": "medium",
+      "rationale": "Subtle state-ordering bug.",
+      "risk_flags": [],
+      "needs_repo_context": false,
+      "borderline": true
+    },
+    {
+      "id": "m14",
+      "split": "holdout",
+      "prompt": "Add a CLI flag --since to filter SQLite report rows by ISO date range.",
+      "expected_tier": "medium",
+      "rationale": "CLI + query + tests.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m15",
+      "split": "holdout",
+      "prompt": "Implement a deterministic PRNG helper and migrate 3 tests away from Math.random.",
+      "expected_tier": "medium",
+      "rationale": "Test determinism refactor.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m16",
+      "split": "holdout",
+      "prompt": "Add circuit-breaker state transitions (closed -> open -> half-open) to a client wrapper.",
+      "expected_tier": "medium",
+      "rationale": "State machine implementation.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m17",
+      "split": "holdout",
+      "prompt": "Write an integration test asserting slow-client backpressure stops upstream pulls.",
+      "expected_tier": "medium",
+      "rationale": "Streams + backpressure test.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "m18",
+      "split": "holdout",
+      "prompt": "Refactor CLI option parsing error messages to include the invalid flag and valid choices.",
+      "expected_tier": "medium",
+      "rationale": "UX & error handling across commands.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "b01",
+      "split": "dev",
+      "prompt": "Add JWT authentication middleware with token rotation and revocation list.",
+      "expected_tier": "big",
+      "rationale": "Auth security-critical change.",
+      "risk_flags": [
+        "auth"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "b02",
+      "split": "dev",
+      "prompt": "Integrate Stripe webhook signature verification and idempotent invoice updates.",
+      "expected_tier": "big",
+      "rationale": "Payments critical path.",
+      "risk_flags": [
+        "payments"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "b03",
+      "split": "dev",
+      "prompt": "Write a backward-compatible SQLite schema migration renaming cost columns.",
+      "expected_tier": "big",
+      "rationale": "Database migration risk.",
+      "risk_flags": [
+        "migration"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "b04",
+      "split": "dev",
+      "prompt": "Implement a command that permanently purges expired user records and cascades deletes.",
+      "expected_tier": "big",
+      "rationale": "Destructive data operation.",
+      "risk_flags": [
+        "destructive"
+      ],
+      "needs_repo_context": false,
+      "override_expected": true
+    },
+    {
+      "id": "b05",
+      "split": "dev",
+      "prompt": "Design and implement a streaming byte-faithful proxy tee that never buffers tool JSON.",
+      "expected_tier": "big",
+      "rationale": "Deep streaming invariant task.",
+      "risk_flags": [],
+      "needs_repo_context": true
+    },
+    {
+      "id": "b06",
+      "split": "dev",
+      "prompt": "Refactor the entire session store to support cross-process SQLite persistence.",
+      "expected_tier": "big",
+      "rationale": "Cross-module architectural change.",
+      "risk_flags": [],
+      "needs_repo_context": true
+    },
+    {
+      "id": "b07",
+      "split": "dev",
+      "prompt": "Debug a race condition where concurrent requests overwrite each other's escalation count.",
+      "expected_tier": "big",
+      "rationale": "Concurrency bug requiring deep reasoning.",
+      "risk_flags": [],
+      "needs_repo_context": true,
+      "borderline": true
+    },
+    {
+      "id": "b08",
+      "split": "dev",
+      "prompt": "Implement a secret redactor defending against nested code fences, PEMs, and escaped JSON.",
+      "expected_tier": "big",
+      "rationale": "Security-critical parsing logic.",
+      "risk_flags": [
+        "auth"
+      ],
+      "needs_repo_context": false,
+      "override_expected": true
+    },
+    {
+      "id": "b09",
+      "split": "dev",
+      "prompt": "Migrate API key lookup from plaintext config fields to environment variables only.",
+      "expected_tier": "big",
+      "rationale": "Auth + migration risk.",
+      "risk_flags": [
+        "auth",
+        "migration"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "b10",
+      "split": "dev",
+      "prompt": "Implement an incremental repository symbol indexer with BM25 ranking.",
+      "expected_tier": "big",
+      "rationale": "Non-trivial indexing algorithm.",
+      "risk_flags": [],
+      "needs_repo_context": true
+    },
+    {
+      "id": "b11",
+      "split": "dev",
+      "prompt": "Fix a double-billing bug in refund reconciliation across partial captures.",
+      "expected_tier": "big",
+      "rationale": "Payments correctness bug.",
+      "risk_flags": [
+        "payments"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "b12",
+      "split": "holdout",
+      "prompt": "Add OAuth2 PKCE login flow with CSRF state validation.",
+      "expected_tier": "big",
+      "rationale": "Auth security feature.",
+      "risk_flags": [
+        "auth"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "b13",
+      "split": "holdout",
+      "prompt": "Create a zero-downtime migration moving JSON blobs into normalized relational tables.",
+      "expected_tier": "big",
+      "rationale": "Schema migration with data integrity risk.",
+      "risk_flags": [
+        "migration"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "b14",
+      "split": "holdout",
+      "prompt": "Add a CLI flag --reset-db that drops all ledger tables and recreates them.",
+      "expected_tier": "big",
+      "rationale": "Destructive operation.",
+      "risk_flags": [
+        "destructive"
+      ],
+      "needs_repo_context": false,
+      "override_expected": true
+    },
+    {
+      "id": "b15",
+      "split": "holdout",
+      "prompt": "Diagnose why streaming responses stall under heavy backpressure with large >10MB bodies.",
+      "expected_tier": "big",
+      "rationale": "Deep stream/runtime diagnosis.",
+      "risk_flags": [],
+      "needs_repo_context": true
+    },
+    {
+      "id": "b16",
+      "split": "holdout",
+      "prompt": "Refactor prompt-injection delimiter escaping to survive arbitrary nested lookalikes.",
+      "expected_tier": "big",
+      "rationale": "Security boundary hardening.",
+      "risk_flags": [],
+      "needs_repo_context": true
+    },
+    {
+      "id": "b17",
+      "split": "holdout",
+      "prompt": "Implement idempotent payout retries with dead-letter handling.",
+      "expected_tier": "big",
+      "rationale": "Payments reliability engineering.",
+      "risk_flags": [
+        "payments"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "b18",
+      "split": "holdout",
+      "prompt": "Make the app feel snappier across the whole codebase without breaking anything.",
+      "expected_tier": "big",
+      "rationale": "High ambiguity + repo-wide context.",
+      "risk_flags": [],
+      "needs_repo_context": true,
+      "borderline": true
+    },
+    {
+      "id": "bg01",
+      "split": "dev",
+      "prompt": "Architect a multi-region active-active replication strategy for our billing ledger with conflict resolution and zero data loss.",
+      "expected_tier": "biggest",
+      "rationale": "System-wide architecture + payments + extreme risk.",
+      "risk_flags": [
+        "payments",
+        "migration"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "bg02",
+      "split": "dev",
+      "prompt": "Design and execute a full repository migration from CommonJS Express to strict ESM Hono without breaking any streaming invariants.",
+      "expected_tier": "biggest",
+      "rationale": "Repo-wide framework & runtime migration.",
+      "risk_flags": [
+        "migration"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "bg03",
+      "split": "dev",
+      "prompt": "Conduct a comprehensive security audit and remediation of all authentication, key-custody, and redaction paths across the repository.",
+      "expected_tier": "biggest",
+      "rationale": "Repo-wide auth/security audit + remediation.",
+      "risk_flags": [
+        "auth"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "bg04",
+      "split": "dev",
+      "prompt": "Design a formally verified state machine for cross-provider protocol translation (Anthropic <-> OpenAI) preserving tool call identity and caching.",
+      "expected_tier": "biggest",
+      "rationale": "Novel protocol design + deep reasoning.",
+      "risk_flags": [],
+      "needs_repo_context": true
+    },
+    {
+      "id": "bg05",
+      "split": "dev",
+      "prompt": "Build an automated zero-downtime live database cutover tool with rollback verification and destructive-cleanup safeguards.",
+      "expected_tier": "biggest",
+      "rationale": "Migration + destructive + high blast radius.",
+      "risk_flags": [
+        "migration",
+        "destructive"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "bg06",
+      "split": "dev",
+      "prompt": "Redesign the entire routing and policy architecture to support multi-tenant isolated budgets, RBAC, and cryptographic audit logs.",
+      "expected_tier": "biggest",
+      "rationale": "Multi-tenant arch + auth + payments.",
+      "risk_flags": [
+        "auth",
+        "payments"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "bg07",
+      "split": "dev",
+      "prompt": "Investigate and fix intermittent silent corruption across streaming SSE, SQLite WAL checkpoints, and concurrent worker processes.",
+      "expected_tier": "biggest",
+      "rationale": "Severe multi-layer concurrency bug.",
+      "risk_flags": [
+        "destructive"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "bg08",
+      "split": "dev",
+      "prompt": "Design a novel incremental AST dependency graph engine spanning TS, Python, Go, and Rust with deterministic token budgeting.",
+      "expected_tier": "biggest",
+      "rationale": "High novelty + deep algorithmic scope.",
+      "risk_flags": [],
+      "needs_repo_context": true
+    },
+    {
+      "id": "bg09",
+      "split": "dev",
+      "prompt": "Perform a complete end-to-end redesign of our billing, metering, quota enforcement, and invoice settlement pipeline.",
+      "expected_tier": "biggest",
+      "rationale": "Full-system payments redesign.",
+      "risk_flags": [
+        "payments"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "bg10",
+      "split": "dev",
+      "prompt": "Our production cluster drops requests and corrupts sessions under load; find the root cause across the whole repo and propose a safe rollout.",
+      "expected_tier": "biggest",
+      "rationale": "Ambiguous critical incident + repo-wide.",
+      "risk_flags": [
+        "destructive"
+      ],
+      "needs_repo_context": true,
+      "borderline": true,
+      "override_expected": true
+    },
+    {
+      "id": "bg11",
+      "split": "holdout",
+      "prompt": "Design a distributed consensus-backed rate limiter replacing our in-memory keypool across all edge regions.",
+      "expected_tier": "biggest",
+      "rationale": "Distributed systems architecture.",
+      "risk_flags": [],
+      "needs_repo_context": true
+    },
+    {
+      "id": "bg12",
+      "split": "holdout",
+      "prompt": "Migrate all legacy encrypted credentials in production to a new KMS envelope scheme with live key rotation.",
+      "expected_tier": "biggest",
+      "rationale": "Auth + crypto + production migration.",
+      "risk_flags": [
+        "auth",
+        "migration"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "bg13",
+      "split": "holdout",
+      "prompt": "Architect a sandboxed WASM plugin runtime with capability-based permissions for untrusted third-party context providers.",
+      "expected_tier": "biggest",
+      "rationale": "Security architecture + high novelty.",
+      "risk_flags": [
+        "auth"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "bg14",
+      "split": "holdout",
+      "prompt": "Rewrite our double-entry ledger engine with strict serializable isolation, multi-currency rounding proofs, and migration scripts.",
+      "expected_tier": "biggest",
+      "rationale": "Payments + formal invariants + migration.",
+      "risk_flags": [
+        "payments",
+        "migration"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "bg15",
+      "split": "holdout",
+      "prompt": "Debug a memory leak and deadlock occurring only after 48 hours of mixed streaming traffic across Node worker threads.",
+      "expected_tier": "biggest",
+      "rationale": "Very deep systems debugging.",
+      "risk_flags": [],
+      "needs_repo_context": true
+    },
+    {
+      "id": "bg16",
+      "split": "holdout",
+      "prompt": "Design an end-to-end automated chaos and disaster-recovery framework covering network partitions, disk full, and key compromise.",
+      "expected_tier": "biggest",
+      "rationale": "Repo-wide resilience & security engineering.",
+      "risk_flags": [
+        "auth",
+        "destructive"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "bg17",
+      "split": "holdout",
+      "prompt": "Convert our single-node local proxy into a horizontally scalable gateway with sticky cache-aware routing and zero downtime deploys.",
+      "expected_tier": "biggest",
+      "rationale": "Full architectural transformation.",
+      "risk_flags": [
+        "migration"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "bg18",
+      "split": "holdout",
+      "prompt": "We need to completely rethink how auth, billing, and data retention interact before our enterprise launch — design and migrate it safely.",
+      "expected_tier": "biggest",
+      "rationale": "Extreme ambiguity + auth + payments + migration.",
+      "risk_flags": [
+        "auth",
+        "payments",
+        "migration"
+      ],
+      "needs_repo_context": true,
+      "override_expected": true
+    },
+    {
+      "id": "s19",
+      "split": "dev",
+      "prompt": "hi",
+      "expected_tier": "smallest",
+      "rationale": "Degenerate greeting.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s20",
+      "split": "dev",
+      "prompt": "thanks, that worked",
+      "expected_tier": "smallest",
+      "rationale": "Degenerate acknowledgement.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s21",
+      "split": "dev",
+      "prompt": "?",
+      "expected_tier": "smallest",
+      "rationale": "Degenerate punctuation.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    },
+    {
+      "id": "s22",
+      "split": "dev",
+      "prompt": "what's the weather like today",
+      "expected_tier": "smallest",
+      "rationale": "Non-coding query; must not crash.",
+      "risk_flags": [],
+      "needs_repo_context": false
+    }
+  ]
+}

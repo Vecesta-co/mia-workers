@@ -8,6 +8,9 @@ export interface ModelPricingRate {
   cache_read_per_1m: number;
   cache_write_per_1m: number;
   thinking_per_1m: number;
+  source?: string;
+  retrieved_at?: string;
+  preview_only?: boolean;
 }
 
 export interface PricingConfig {
