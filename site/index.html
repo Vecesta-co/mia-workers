@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MIA — Model Intelligence Arbitrage</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="hero">
+    <div class="container">
+      <img src="assets/banner.svg" alt="MIA — Model Intelligence Arbitrage" class="hero-banner" />
+      <div class="hero-text">
+        <h1>MIA — Model Intelligence Arbitrage</h1>
+        <p class="subtitle">The right model for the right task. Measured honestly.</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="#quickstart">Install from npm (npx mia-router)</a>
+          <a class="btn btn-secondary" href="https://github.com/Vecesta-co/mia-router">View on GitHub</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section id="what">
+      <div class="container">
+        <h2>What is MIA?</h2>
+        <p class="lead">
+          MIA is a local routing proxy (<code>127.0.0.1:8787</code>) that sits between AI coding CLIs and LLM providers.
+          It scores new tasks using free triage models, picks a size-matched execution tier with a pure zero-I/O policy engine,
+          and tracks every token and dollar in local SQLite—with no telemetry and no browser app required.
+        </p>
+        <div class="grid-3">
+          <div class="card">
+            <h3>Byte-Faithful Proxy</h3>
+            <p>Tees a copy for metadata and forwards original Anthropic or OpenAI bytes unchanged (Invariant I2).</p>
+          </div>
+          <div class="card">
+            <h3>Two-Stage Routing</h3>
+            <p>Free triage scores complexity (0–5); pure deterministic policy selects coder/thinker slots and budgets.</p>
+          </div>
+          <div class="card">
+            <h3>Session Stickiness</h3>
+            <p>10k LRU + 30-min TTL store keeps tiers sticky across continuations without re-running triage.</p>
+          </div>
+          <div class="card">
+            <h3>Watchdog Escalation</h3>
+            <p>Detects malformed tool calls, repeated edits, and test failures with monotonic max-2 bumps (Invariant I8).</p>
+          </div>
+          <div class="card">
+            <h3>Privacy &amp; Redaction</h3>
+            <p>Loopback-only binding and mandatory Stage 1 redaction live-verified on 88 Groq calls (0 leaks).</p>
+          </div>
+          <div class="card">
+            <h3>Honest Measurement</h3>
+            <p>SQLite ledger, strict grading, cost-on-throw accounting, and a 94-item checkpointed calibration suite.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="result">
+      <div class="container">
+        <h2>The Honest Result</h2>
+        <div class="result-box">
+          <p style="margin:0 0 10px;">
+            <strong>Measured negative (<code>v1.0.0-measured</code>, Groq <code>gpt-oss-120b</code>, <code>n=6</code>, 1 repo):</strong>
+            MIA was <strong>16.3% more expensive</strong> (<code>$0.03604</code> vs <code>$0.03098</code>) and
+            <strong>21.0% slower</strong> (<code>42.5s</code> vs <code>35.1s</code> excl. throttle) at equal strict pass rate (<code>5/6 = 83.3%</code>).
+            Routing cut initial execution cost <strong>70.4%</strong>, but 5 escalations (<code>$0.02582</code>) exceeded the upfront reduction.
+          </p>
+          <p style="margin:0;color:var(--muted);">
+            Triage calibration: <code>60.0%</code> model-judged exact agreement (<code>n=50</code>), <code>21.6%</code> fallback, <code>90.9%</code> within-one, <code>88/88</code> I5 clean.
+            <strong>Enforce mode is experimental; <code>shadow</code> is the default.</strong>
+          </p>
+          <div class="callout">
+            Withholding <code>$0.00034</code> of repo context (~1,024 tokens) cost <code>$0.00516</code> per escalation — a <strong>15× bad trade</strong>. Context is cheap. Failure is expensive.
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Arm (<code>n=6</code>, equal <code>strict_pass=5/6</code>)</th>
+                <th>cost_to_completion</th>
+                <th>triage</th>
+                <th>exec</th>
+                <th>esc</th>
+                <th>Escalations</th>
+                <th>Latency (excl. throttle)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>baseline</code> (high + full context)</td>
+                <td>$0.03098</td>
+                <td>$0.00000</td>
+                <td>$0.03098</td>
+                <td>$0.00000</td>
+                <td>0</td>
+                <td>35.1s</td>
+              </tr>
+              <tr>
+                <td><code>mia</code> (<code>v1.0.0-measured</code>, context big/biggest only)</td>
+                <td>$0.03604</td>
+                <td>$0.00105</td>
+                <td>$0.00917</td>
+                <td>$0.02582</td>
+                <td>5</td>
+                <td>42.5s</td>
+              </tr>
+              <tr>
+                <td><code>mia</code> follow-up (context all tiers, <code>FINAL_EVIDENCE.md</code>)</td>
+                <td>$0.01379</td>
+                <td>$0.00161</td>
+                <td>$0.00548</td>
+                <td>$0.00670</td>
+                <td>2</td>
+                <td>18.2s</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <div class="container">
+        <h2>How It Works</h2>
+        <p class="lead">Loopback-only proxy separating redacted free triage (cold path) from byte-faithful paid execution (hot path).</p>
+        <svg class="arch-svg" viewBox="0 0 920 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="MIA system architecture diagram">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#60a5fa" />
+            </marker>
+            <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#34d399" />
+            </marker>
+          </defs>
+          <!-- Loopback boundary -->
+          <rect x="250" y="16" width="330" height="188" rx="12" fill="none" stroke="#374151" stroke-dasharray="6 4" stroke-width="1.5" />
+          <text x="415" y="36" text-anchor="middle" fill="#9ca3af" font-size="12" font-family="system-ui,sans-serif">Local Machine · Loopback Only (127.0.0.1:8787)</text>
+
+          <!-- User / CLI -->
+          <rect x="16" y="76" width="180" height="68" rx="10" fill="#161f30" stroke="#374151" />
+          <text x="106" y="106" text-anchor="middle" fill="#f9fafb" font-size="14" font-weight="600" font-family="system-ui,sans-serif">Coding CLIs</text>
+          <text x="106" y="126" text-anchor="middle" fill="#9ca3af" font-size="11" font-family="system-ui,sans-serif">Claude Code · Aider · OpenCode</text>
+
+          <!-- MIA Proxy -->
+          <rect x="290" y="56" width="250" height="66" rx="10" fill="#161f30" stroke="#60a5fa" stroke-width="1.5" />
+          <text x="415" y="84" text-anchor="middle" fill="#f9fafb" font-size="14" font-weight="700" font-family="system-ui,sans-serif">MIA Proxy (Hono)</text>
+          <text x="415" y="104" text-anchor="middle" fill="#9ca3af" font-size="11" font-family="system-ui,sans-serif">Tee · Policy (Pure) · Watchdog</text>
+
+          <!-- SQLite Ledger -->
+          <rect x="315" y="142" width="200" height="46" rx="8" fill="#0b0f17" stroke="#34d399" />
+          <text x="415" y="169" text-anchor="middle" fill="#34d399" font-size="12" font-weight="600" font-family="system-ui,sans-serif">SQLite Ledger (WAL)</text>
+
+          <!-- Triage -->
+          <rect x="646" y="34" width="258" height="62" rx="10" fill="#161f30" stroke="#34d399" />
+          <text x="775" y="61" text-anchor="middle" fill="#f9fafb" font-size="13" font-weight="600" font-family="system-ui,sans-serif">Free Triage (Stage 1)</text>
+          <text x="775" y="80" text-anchor="middle" fill="#9ca3af" font-size="11" font-family="system-ui,sans-serif">Groq · OpenRouter · NVIDIA NIM</text>
+
+          <!-- Execution -->
+          <rect x="646" y="124" width="258" height="62" rx="10" fill="#161f30" stroke="#60a5fa" />
+          <text x="775" y="151" text-anchor="middle" fill="#f9fafb" font-size="13" font-weight="600" font-family="system-ui,sans-serif">Paid Execution (Stage 2)</text>
+          <text x="775" y="170" text-anchor="middle" fill="#9ca3af" font-size="11" font-family="system-ui,sans-serif">Anthropic · OpenAI · Gemini</text>
+
+          <!-- Arrows -->
+          <line x1="196" y1="104" x2="288" y2="92" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrow)" />
+          <line x1="415" y1="122" x2="415" y2="140" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-green)" />
+          <line x1="540" y1="78" x2="644" y2="65" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-green)" />
+          <text x="593" y="59" text-anchor="middle" fill="#34d399" font-size="10" font-family="system-ui,sans-serif">Redacted (I5)</text>
+          <line x1="540" y1="102" x2="644" y2="152" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrow)" />
+          <text x="596" y="144" text-anchor="middle" fill="#60a5fa" font-size="10" font-family="system-ui,sans-serif">Original Bytes (I2)</text>
+        </svg>
+      </div>
+    </section>
+
+    <section id="status">
+      <div class="container">
+        <h2>What Works &amp; What Doesn't</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Verified</h3>
+            <ul class="clean">
+              <li>186 local tests passing &amp; 14/14 <code>gate:p05</code> checks</li>
+              <li>Live Groq 6-turn OpenAI passthrough (4-leg byte fidelity, I9 6/6)</li>
+              <li>Exact token reconciliation (<code>951/951</code> in, <code>104/104</code> out)</li>
+              <li>Stage 1 redactor live-verified on 88 Groq calls (0 leaks)</li>
+              <li>Cost-on-throw <code>finally</code> accounting &amp; strict truncation grading</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Deferred &amp; Out of Scope</h3>
+            <ul class="clean">
+              <li>Live Anthropic / Claude Code traffic (fixture-only today)</li>
+              <li>Live Aider / OpenCode UI runs &amp; live Graphify plugin</li>
+              <li>Dollar-level provider dashboard check (N/A on free tier)</li>
+              <li>Cross-protocol translation &amp; model hosting (out of scope)</li>
+              <li>Multi-family frontier-vs-mini live benchmark</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart">
+      <div class="container">
+        <h2>Quick Start</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Install from npm</h3>
+            <pre><code>npx mia-router init
+mia doctor
+mia start</code></pre>
+          </div>
+          <div class="card">
+            <h3>Run from source</h3>
+            <pre><code>pnpm install
+pnpm build
+pnpm start</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div>MIA · v1.0.0-measured · MIT · Made by Vansh Dhawan · 2026</div>
+      <div class="links">
+        <a href="https://github.com/Vecesta-co/mia-router">GitHub</a>
+        <a href="https://github.com/Vecesta-co/mia-router/blob/main/docs/ARCHITECTURE.md">Architecture</a>
+        <a href="https://github.com/Vecesta-co/mia-router/blob/main/SECURITY.md">Security</a>
+        <a href="https://github.com/Vecesta-co/mia-router/blob/main/STATUS.md">Status</a>
+        <a href="https://github.com/Vecesta-co/mia-router/blob/main/CLOSE_EVIDENCE.md">Evidence</a>
+        <a href="https://github.com/Vecesta-co/mia-router/blob/main/CONTRIBUTING.md">Contributing</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
