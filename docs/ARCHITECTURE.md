@@ -10,11 +10,11 @@ System boundary showing AI coding CLIs connecting over loopback (`127.0.0.1:8787
 flowchart LR
   User["Developer"] --> CLI["Coding CLI (Claude Code / Aider / OpenCode)"]
   subgraph Local["Local Machine — Loopback Only (127.0.0.1:8787)"]
-    CLI --> Mia Workers["Mia Workers Proxy (Hono + Node 20+)"]
-    Mia Workers --> Ledger["SQLite Ledger (WAL mode)"]
+    CLI --> MIA["Mia Workers Proxy (Hono + Node 20+)"]
+    MIA --> Ledger["SQLite Ledger (WAL mode)"]
   end
-  Mia Workers -->|"Redacted shape (I5)"| Triage["Triage Providers (Groq / OpenRouter / NVIDIA NIM)"]
-  Mia Workers -->|"Original bytes (I2)"| Exec["Execution Providers (Anthropic / OpenAI / Gemini)"]
+  MIA -->|"Redacted shape (I5)"| Triage["Triage Providers (Groq / OpenRouter / NVIDIA NIM)"]
+  MIA -->|"Original bytes (I2)"| Exec["Execution Providers (Anthropic / OpenAI / Gemini)"]
 ```
 
 ## D2. Two-Stage Routing Data Flow
@@ -24,25 +24,25 @@ Sequence diagram showing `NEW_TURN` async triage off the critical path, sticky-t
 ```mermaid
 sequenceDiagram
   participant CLI as Coding CLI
-  participant Mia Workers as Mia Workers Proxy
+  participant MIA as Mia Workers Proxy
   participant Triage as Free Triage (Stage 1)
   participant Policy as Policy Engine (Pure)
   participant Exec as Paid Execution (Stage 2)
 
-  CLI->>Mia Workers: POST /v1/messages or /v1/chat/completions
+  CLI->>MIA: POST /v1/messages or /v1/chat/completions
   alt NEW_TURN
     MIA->>Exec: Forward original bytes (shadow) or routed model (enforce)
     MIA-->>Triage: Async redacted shape (scores only, off critical path)
     Triage-->>Policy: 6 scores + risk_flags + confidence + needs_repo_context
-    Policy-->>Mia Workers: Tier + coder/thinker slots + context_cap
+    Policy-->>MIA: Tier + coder/thinker slots + context_cap
   else CONTINUATION (sticky tier)
     MIA->>Exec: Reuse session sticky tier (no triage call)
   end
   opt Watchdog Escalation (I8, max 2/turn)
-    MIA->>Mia Workers: Trigger detected -> bump tier +1
+    MIA->>MIA: Trigger detected -> bump tier +1
     MIA->>Exec: Retry/continue on escalated tier
   end
-  Exec-->>Mia Workers: Raw SSE/JSON bytes
+  Exec-->>MIA: Raw SSE/JSON bytes
   MIA-->>CLI: Tee copy for ledger; forward ORIGINAL bytes (I2)
 ```
 
