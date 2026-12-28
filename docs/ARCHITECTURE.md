@@ -43,7 +43,7 @@ sequenceDiagram
     MIA->>Exec: Retry/continue on escalated tier
   end
   Exec-->>MIA: Raw SSE/JSON bytes
-  MIA-->>CLI: Tee copy for ledger; forward ORIGINAL bytes (I2)
+  MIA-->>CLI: Tee copy for ledger#59; forward ORIGINAL bytes (I2)
 ```
 
 ## D3. Session Identity & Turn Classification
