@@ -53,11 +53,11 @@ System boundary showing AI coding CLIs connecting over loopback (`127.0.0.1:8787
 flowchart LR
   User["Developer"] --> CLI["Coding CLI (Claude Code / Aider / OpenCode)"]
   subgraph Local["Local Machine — Loopback Only (127.0.0.1:8787)"]
-    CLI --> Mia Workers["Mia Workers Proxy (Hono + Node 20+)"]
-    Mia Workers --> Ledger["SQLite Ledger (WAL mode)"]
+    CLI --> MIA["Mia Workers Proxy (Hono + Node 20+)"]
+    MIA --> Ledger["SQLite Ledger (WAL mode)"]
   end
-  Mia Workers -->|"Redacted shape (I5)"| Triage["Triage Providers (Groq / OpenRouter / NVIDIA NIM)"]
-  Mia Workers -->|"Original bytes (I2)"| Exec["Execution Providers (Anthropic / OpenAI / Gemini)"]
+  MIA -->|"Redacted shape (I5)"| Triage["Triage Providers (Groq / OpenRouter / NVIDIA NIM)"]
+  MIA -->|"Original bytes (I2)"| Exec["Execution Providers (Anthropic / OpenAI / Gemini)"]
 ```
 
 - **Two-stage routing:** Stage 1 (free keys) scores six complexity dimensions (`0–5`); it never picks a tier. Stage 2 (`src/policy/resolve.ts`) converts scores deterministically to a tier, model slot, and reasoning budget.
